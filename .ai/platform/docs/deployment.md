@@ -236,6 +236,7 @@ on `web` with TLS settings, and lists the plain-HTTP routers it found.
 | Stack up, health gate red | `ssh $HOST 'cd /opt/<slug>-prod && docker compose logs --tail=80 api; docker logs --tail=80 enu-edge'` |
 | Deploy failed mid-migration | The application containers were not restarted; the old ones are still serving (a database or Redis whose image changed was recreated). The pre-deploy dump is in `/opt/<slug>-prod/backups`; the rollback command is printed |
 | Need the database locally | `make tunnel HOST=… [STAGE=staging]` → `postgres://…@127.0.0.1:15432/…` for one session |
+| Need staging's data in the local stack | `make copystgdata` - replaces the local database and the local `APP_ENCRYPTION_KEY` with staging's (asks first); stored files are not copied |
 | Gone after a reboot | `systemctl status <slug>-prod.service` / `<slug>-staging.service` - the reason a kernel update at 4am is not an outage |
 
 ## What is checked, and what is not

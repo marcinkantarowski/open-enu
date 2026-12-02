@@ -42,7 +42,7 @@ OTHER_DIR="$(stage_dir "$SLUG" "$([ "$STAGE" = production ] && echo staging || e
 
 [ -n "$HOST" ] && [ -n "$DOMAIN" ] || die "usage: provision.sh HOST DOMAIN STAGE [REPO] [REF]"
 
-REMOTE() { ssh -o BatchMode=yes -o ConnectTimeout=15 "$HOST" "$@"; }
+REMOTE() { ssh_to "$HOST" "$@"; }
 DEPLOY_USER="${HOST%@*}"
 [ "$DEPLOY_USER" = "$HOST" ] && DEPLOY_USER=root
 SERVER="${HOST#*@}"
@@ -108,7 +108,7 @@ if [ "$DEPLOY_USER" != "root" ] && REMOTE "id $DEPLOY_USER >/dev/null 2>&1"; the
   log_skip "user $DEPLOY_USER exists"
 elif [ "$DEPLOY_USER" != "root" ]; then
   log_step "Creating $DEPLOY_USER"
-  ssh -o BatchMode=yes "root@$SERVER" "set -e
+  ssh_to "root@$SERVER" "set -e
     adduser --disabled-password --gecos '' $DEPLOY_USER
     usermod -aG docker $DEPLOY_USER
     mkdir -p /home/$DEPLOY_USER/.ssh && chmod 700 /home/$DEPLOY_USER/.ssh
@@ -198,7 +198,7 @@ if [ "$SYNC" = rsync ]; then
   # and with no git history there, `make promote` has nothing to promote.
   log_warn "SYNC=rsync - pushing the local working tree, not a commit; make promote will not work"
   command -v rsync >/dev/null 2>&1 || die "rsync is not installed"
-  rsync -az --delete \
+  rsync -az --delete -e "ssh ${SSH_OPTS[*]}" \
     --exclude '.git' --exclude 'node_modules' --exclude 'vendor' \
     --exclude '.nuxt' --exclude '.output' --exclude '.out' \
     --exclude 'backend/var' --exclude 'docker/certs' \
