@@ -33,7 +33,7 @@ if [ "$STAGE" = production ]; then KEY=id_ed25519_deploy; READ_ONLY=true; else K
 [ -n "$HOST" ] && [ -n "$REPO" ] || die "usage: deploy-key.sh HOST REPO [staging|production]" \
   "example: deploy-key.sh deploy@203.0.113.42 acme/open-enu"
 
-REMOTE() { ssh -o BatchMode=yes -o ConnectTimeout=10 "$HOST" "$@"; }
+REMOTE() { ssh_to "$HOST" "$@"; }
 
 log_step "Deploy key for $REPO on $HOST ($STAGE, $([ "$READ_ONLY" = true ] && echo read-only || echo read-write))"
 
