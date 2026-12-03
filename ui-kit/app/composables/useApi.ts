@@ -9,7 +9,8 @@ import { useAuthStore } from '../stores/auth'
  *     outlives the tab (ADR-0006).
  *  2. **401 triggers exactly one silent refresh**, then a retry. Concurrent
  *     calls share that refresh rather than each starting their own, which would
- *     rotate the token N times and invalidate N-1 of them.
+ *     rotate the token N times and invalidate N-1 of them - and the other TABS
+ *     wait their turn (`oneTabAtATime`), for the same reason.
  *  3. **409 becomes a typed ConflictError** carrying both versions, so the
  *     conflict bar can offer reload / overwrite / diff instead of "your work is
  *     gone".
@@ -78,6 +79,28 @@ export interface ApiOptions {
  */
 let refreshInFlight: Promise<boolean> | null = null
 
+/**
+ * Whatever spends the refresh cookie - a refresh, a restore on boot, a switch -
+ * runs in one tab at a time.
+ *
+ * `refreshInFlight` only reaches the callers in its own tab, and the cookie is
+ * shared by all of them. Two tabs refreshing at the same moment present the same
+ * token twice; the server rotates on use, sees the second as a replay and
+ * revokes the whole session - every tab back on the login screen, with nothing
+ * stolen. That is ordinary use: several people opened from a list in new tabs,
+ * or a browser restoring its tabs. Behind the lock the second tab sends the
+ * cookie the first one has just been given, and reuse detection stays as
+ * strict as it was.
+ *
+ * Web Locks are per origin, which is the scope that matters: each app has its
+ * own cookie path to the API. Without the API (an old browser, the server
+ * render) there is nothing to share a lock with, and the call runs as before.
+ */
+export function oneTabAtATime<T>(work: () => Promise<T>): Promise<T> {
+  const locks = typeof navigator === 'undefined' ? undefined : navigator.locks
+  return locks ? locks.request('auth:refresh-cookie', work) : work()
+}
+
 export function useApi() {
   const config = useRuntimeConfig()
   const auth = useAuthStore()
@@ -86,11 +109,11 @@ export function useApi() {
   async function refreshOnce(): Promise<boolean> {
     refreshInFlight ??= (async () => {
       try {
-        const res = await fetch(`${base}/api/auth/refresh`, {
+        const res = await oneTabAtATime(() => fetch(`${base}/api/auth/refresh`, {
           method: 'POST',
           credentials: 'include',
           headers: { 'Content-Type': 'application/json' },
-        })
+        }))
         if (!res.ok) return false
 
         const data = await res.json()

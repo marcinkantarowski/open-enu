@@ -72,6 +72,26 @@ test.describe('session', () => {
     await expect(page).not.toHaveURL(/\/login/)
   })
 
+  test('tabs opened together share the session instead of revoking it', async ({ page, context }) => {
+    await signIn(page)
+
+    // Every tab restores itself from the one refresh cookie, all at the same
+    // moment - several people opened from a list, or a browser restoring its
+    // tabs. Without one tab at a time, the second spends a token the first has
+    // already rotated, the server reads it as a replay and revokes the session
+    // in every tab.
+    const tabs = await Promise.all([1, 2, 3, 4].map(() => context.newPage()))
+    await Promise.all(tabs.map(tab => tab.goto('/')))
+    for (const tab of tabs) {
+      await expect(tab.getByTestId('current-user')).toBeVisible()
+    }
+
+    // And the session is still alive afterwards, not merely in the tabs that won.
+    await page.reload()
+    await expect(page.getByTestId('current-user')).toBeVisible()
+    await expect(page).not.toHaveURL(/\/login/)
+  })
+
   test('signing out clears the session and the guard takes effect immediately', async ({ page }) => {
     await signIn(page)
     await page.getByTestId('sign-out').click()
