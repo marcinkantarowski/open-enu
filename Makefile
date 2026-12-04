@@ -18,6 +18,11 @@ ROOT := $(patsubst %/,%,$(dir $(abspath $(lastword $(MAKEFILE_LIST)))))
 LIB  := $(ROOT)/scripts/lib
 DEV  := $(ROOT)/scripts/dev
 REMOTE := $(ROOT)/scripts/remote
+# Every ssh a target runs: a keepalive, so a dropped network ends the command in
+# about a minute instead of leaving it waiting forever (scripts use ssh_to from
+# scripts/lib/stage.sh, which says why). No BatchMode: a target may be typed by
+# a person whose key wants a passphrase.
+SSH := ssh -o ConnectTimeout=15 -o ServerAliveInterval=15 -o ServerAliveCountMax=4
 
 # .env is optional at this point: `make env` is what creates it.
 -include .env
@@ -265,7 +270,7 @@ promote-gate: test-db arch test typecheck ## The gate `make promote` runs on sta
 
 .PHONY: backup
 backup: ## Take a production backup on the server now: make backup HOST=deploy@ip
-	@ssh "$(HOST)" "cd /opt/$(PROJECT_SLUG)-prod && bash scripts/remote/backup.sh manual"
+	@$(SSH) "$(HOST)" "cd /opt/$(PROJECT_SLUG)-prod && bash scripts/remote/backup.sh manual"
 
 .PHONY: backup-verify
 backup-verify: ## Restore the latest OFF-BOX backup into a scratch database and validate it
@@ -275,13 +280,17 @@ backup-verify: ## Restore the latest OFF-BOX backup into a scratch database and 
 restore: ## Put a backup back - destructive, asks for the database name: make restore HOST=deploy@ip [FILE=...]
 	@$(REMOTE)/restore.sh "$(HOST)" "$(FILE)"
 
+.PHONY: copystgdata
+copystgdata: ## Replace the LOCAL database with staging's, to look at a problem in its data (asks first; files stay on staging): make copystgdata [HOST=deploy@ip]
+	@$(REMOTE)/copy-staging-data.sh "$(or $(HOST),$(STAGING_HOST))"
+
 .PHONY: tunnel
 tunnel: ## Forward a stage's database to localhost:15432 for one session: make tunnel HOST=deploy@ip [STAGE=staging]
 	@# Postgres publishes no port on a server, so forward to the container itself.
-	@ip=$$(ssh "$(HOST)" "docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' $(PROJECT_SLUG)-$(if $(filter staging,$(STAGE)),staging,prod)-postgres") \
+	@ip=$$($(SSH) "$(HOST)" "docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' $(PROJECT_SLUG)-$(if $(filter staging,$(STAGE)),staging,prod)-postgres") \
 	 && [ -n "$$ip" ] || { echo "  no $(PROJECT_SLUG)-$(if $(filter staging,$(STAGE)),staging,prod)-postgres container on $(HOST)"; exit 1; }; \
 	 echo "  postgres://$(DB_USER)@127.0.0.1:15432/$(DB_NAME) - ctrl-c to close"; \
-	 ssh -N -L 15432:$$ip:5432 "$(HOST)"
+	 $(SSH) -N -L 15432:$$ip:5432 "$(HOST)"
 
 # ═════════════════════════════════════════════════════════════════════════════
 ##@ Logs & shells

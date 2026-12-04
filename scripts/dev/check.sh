@@ -49,7 +49,7 @@ run "env completeness"  "$ROOT/scripts/lib/envgen.sh" check
 
 # Container-side. Skipped rather than failed when the stack is down: `make check`
 # must stay useful while editing with nothing running.
-if "${CO[@]}" ps --status running --services 2>/dev/null | grep -qx api; then
+if grep -qx api < <("${CO[@]}" ps --status running --services 2>/dev/null); then
   run "static analysis"   "${API[@]}" php vendor/bin/phpstan analyse --no-progress
   run "kernel tests"      "${API[@]}" php vendor/bin/phpunit --testsuite kernel
   run "module unit tests" "${API[@]}" php vendor/bin/phpunit --testsuite unit

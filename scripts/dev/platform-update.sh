@@ -213,10 +213,10 @@ fi
 
 regenerate=0
 for f in "${GENERATED[@]}"; do
-  if unmerged | grep -qxF "$f"; then
+  if grep -qxF "$f" < <(unmerged); then
     git -C "$ROOT" checkout --ours -- "$f" 2>/dev/null && git -C "$ROOT" add "$f"
     regenerate=1
-  elif git -C "$ROOT" diff --cached --name-only | grep -qxF "$f"; then
+  elif grep -qxF "$f" < <(git -C "$ROOT" diff --cached --name-only); then
     regenerate=1
   fi
 done

@@ -44,7 +44,8 @@ export function useAuth(options: { loginPath?: string } = {}) {
    */
   async function restore(): Promise<boolean> {
     try {
-      const session = await api.post<Session>('/api/auth/refresh', undefined, { skipAuthRetry: true })
+      // Every tab restores on boot - a browser reopening five tabs does it five times at once.
+      const session = await oneTabAtATime(() => api.post<Session>('/api/auth/refresh', undefined, { skipAuthRetry: true }))
       auth.setSession(session)
       return true
     } catch {
@@ -60,7 +61,7 @@ export function useAuth(options: { loginPath?: string } = {}) {
    * switching is a new token and a fresh scope for every subsequent request.
    */
   async function switchTenant(tenantId: string) {
-    const session = await api.post<Session>('/api/auth/switch-tenant', { tenantId }, { skipAuthRetry: true })
+    const session = await oneTabAtATime(() => api.post<Session>('/api/auth/switch-tenant', { tenantId }, { skipAuthRetry: true }))
     auth.setSession(session)
     return session
   }

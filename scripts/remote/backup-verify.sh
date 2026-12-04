@@ -33,7 +33,7 @@ cleanup() {
 }
 trap cleanup EXIT
 
-REMOTE() { ssh -o BatchMode=yes "$HOST" "$@"; }
+REMOTE() { ssh_to "$HOST" "$@"; }
 
 log_step "Verifying the latest off-box backup"
 

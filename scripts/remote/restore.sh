@@ -22,7 +22,7 @@ SLUG="$(project_slug "$ROOT")"
 # Production's. Staging has no backups: its data is disposable by design.
 APP_DIR="$(stage_dir "$SLUG" production)"
 
-REMOTE() { ssh -o BatchMode=yes "$HOST" "$@"; }
+REMOTE() { ssh_to "$HOST" "$@"; }
 CO="docker compose --env-file $APP_DIR/.env -f docker/compose.prod.yml"
 
 DB_NAME="$(REMOTE "grep '^DB_NAME=' $APP_DIR/.env | cut -d= -f2-")"

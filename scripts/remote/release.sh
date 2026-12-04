@@ -138,7 +138,7 @@ release_images() {
     probe() { "${COMPOSE[@]}" exec -T api curl -fsS --max-time 5 http://127.0.0.1/health/deep 2>/dev/null; }
   fi
   for _ in $(seq 1 60); do
-    if probe | grep -q '"status":"ok"'; then
+    if grep -q '"status":"ok"' < <(probe); then
       log_ok "deep health check green"
       log_ok "$DOMAIN is running $AT$([ "$STAGE" = staging ] && echo " - production's images, as staging")"
       prune_build_leftovers
@@ -165,7 +165,7 @@ case "$STAGE/$MODE" in
 
     # Inside the stack, not through the edge: staging answers only to the
     # allowlist, and this server's own address is not on it.
-    if "${COMPOSE[@]}" exec -T api curl -fsS --max-time 10 http://localhost/health/deep 2>/dev/null | grep -q '"status":"ok"'; then
+    if grep -q '"status":"ok"' < <("${COMPOSE[@]}" exec -T api curl -fsS --max-time 10 http://localhost/health/deep 2>/dev/null); then
       log_ok "staging is running $AT - edit, and it reloads"
       prune_build_leftovers
       exit 0
