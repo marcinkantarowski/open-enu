@@ -69,7 +69,7 @@ KEY="$(ssh_to "$HOST" "sed -n 's/^APP_ENCRYPTION_KEY=//p' $APP_DIR/.env | head -
 [ -n "$KEY" ] || die "no APP_ENCRYPTION_KEY in $HOST:$APP_DIR/.env"
 # It goes into .env through sed: anything outside a generated key's alphabet
 # would be read as sed syntax, so it is refused rather than escaped.
-printf '%s' "$KEY" | grep -Eq '^[A-Za-z0-9+/=_.-]+$' \
+[[ $KEY =~ ^[A-Za-z0-9+/=_.-]+$ ]] \
   || die "staging's APP_ENCRYPTION_KEY has characters this script will not write - copy it by hand"
 
 # The credentials are read inside the container, so they never cross the wire

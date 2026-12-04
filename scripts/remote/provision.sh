@@ -302,7 +302,7 @@ REMOTE "cd $APP_DIR && bash scripts/remote/release.sh" \
 log_step "Waiting for https://api.$DOMAIN/health/deep from here"
 healthy=0
 for _ in $(seq 1 40); do
-  if curl -fsS --max-time 5 "https://api.$DOMAIN/health/deep" 2>/dev/null | grep -q '"status":"ok"'; then
+  if grep -q '"status":"ok"' < <(curl -fsS --max-time 5 "https://api.$DOMAIN/health/deep" 2>/dev/null); then
     healthy=1; break
   fi
   sleep 5
