@@ -15,12 +15,12 @@
 # =============================================================================
 set -uo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-. "$HERE/../lib/log.sh"
+. "$HERE/../lib/log.sh"; . "$HERE/../lib/stage.sh"
 
 HOST="${1:-}"; SLUG="${2:-}"; APP_DIR="${3:-}"; STAGE="${4:-production}"
 [ -n "$HOST" ] && [ -n "$SLUG" ] && [ -n "$APP_DIR" ] || die "usage: install-units.sh HOST STACK APP_DIR STAGE"
 
-REMOTE() { ssh -o BatchMode=yes "$HOST" "$@"; }
+REMOTE() { ssh_to "$HOST" "$@"; }
 USER_NAME="${HOST%@*}"
 
 log_step "systemd units"

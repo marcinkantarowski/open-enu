@@ -239,7 +239,7 @@ fails_when() {
   local path
   for path in "${RESTORABLE[@]}"; do
     mkdir -p "$snapshot/$(dirname "$path")"
-    cp -r "$WORK/$path" "$snapshot/$path" 2>/dev/null || true
+    cp -R "$WORK/$path" "$snapshot/$path" 2>/dev/null || true
   done
 
   bash -c "$breakage" >/dev/null 2>&1
@@ -263,7 +263,7 @@ fails_when() {
 
   for path in "${RESTORABLE[@]}"; do
     rm -rf "${WORK:?}/$path"
-    cp -r "$snapshot/$path" "$WORK/$path" 2>/dev/null || true
+    cp -R "$snapshot/$path" "$WORK/$path" 2>/dev/null || true
   done
   rm -rf "$snapshot"
 }

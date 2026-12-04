@@ -40,7 +40,7 @@ if [ -f "$CERT" ] && [ -f "$KEY" ]; then
     log_warn "existing certificate was not issued by this machine's mkcert CA - regenerating"
   # Regenerate when the domain changed (e.g. after `make init`), otherwise the
   # old certificate silently fails to match and every host shows a warning.
-  elif openssl x509 -in "$CERT" -noout -text 2>/dev/null | grep -qF "DNS:*.$DOMAIN"; then
+  elif grep -qF "DNS:*.$DOMAIN" < <(openssl x509 -in "$CERT" -noout -text 2>/dev/null); then
     needs_cert=0
     exp="$(openssl x509 -in "$CERT" -noout -enddate | cut -d= -f2)"
     log_skip "certificate already covers *.$DOMAIN (expires $exp)"

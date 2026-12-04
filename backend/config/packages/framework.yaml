@@ -32,8 +32,16 @@ framework:
             limit: 5
             interval: '1 hour'
         refreshLimiter:
+            # Keyed by address, and an address is often a whole office behind
+            # one router. Every page load, every new tab and every 15-minute
+            # access token spends one, for each person there: at 60 an hour a
+            # few people working normally from one office signed each other
+            # out, with nobody hostile involved. Nothing is guessed through
+            # this endpoint - the
+            # cookie is 256 random bits - so the budget only has to stop a flood,
+            # one call every three seconds from one address.
             policy: sliding_window
-            limit: 60
+            limit: 1200
             interval: '1 hour'
         managerLoginLimiter:
             # The strictest budget in the system. One operator account reaches
@@ -72,7 +80,7 @@ when@dev:
             registrationLimiter:
                 limit: 100
             refreshLimiter:
-                limit: 600
+                limit: 6000
             managerLoginLimiter:
                 limit: 100
             publicWriteLimiter:
