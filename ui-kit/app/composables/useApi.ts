@@ -10,7 +10,10 @@ import { useAuthStore } from '../stores/auth'
  *  2. **401 triggers exactly one silent refresh**, then a retry. Concurrent
  *     calls share that refresh rather than each starting their own, which would
  *     rotate the token N times and invalidate N-1 of them - and the other TABS
- *     wait their turn (`oneTabAtATime`), for the same reason.
+ *     wait their turn (`oneTabAtATime`), for the same reason. Only a refresh the
+ *     server REFUSES ends the session; one it could not answer (429, 5xx, no
+ *     network) leaves it in place, and a tab whose session was refused stops
+ *     asking until it has a new one.
  *  3. **409 becomes a typed ConflictError** carrying both versions, so the
  *     conflict bar can offer reload / overwrite / diff instead of "your work is
  *     gone".
@@ -77,7 +80,29 @@ export interface ApiOptions {
  * already-consumed token - which reuse detection correctly treats as theft and
  * revokes the whole session.
  */
-let refreshInFlight: Promise<boolean> | null = null
+let refreshInFlight: Promise<RefreshOutcome> | null = null
+
+/**
+ * - `renewed`: a new access token is in the store.
+ * - `refused`: the server said no (401/403) - the session is over.
+ * - `unavailable`: no answer worth believing (429, 5xx, a dropped connection).
+ *   The session may well be fine; ending it would turn a busy server into a
+ *   sign-out.
+ */
+type RefreshOutcome = 'renewed' | 'refused' | 'unavailable'
+
+/**
+ * Set once the server has refused this tab's session, cleared when a session
+ * arrives again.
+ *
+ * Without it, a tab left open after its session ended asks again on every 401 -
+ * and a component that polls (the notification bell, once a minute) produces a
+ * 401 forever. Each of those asks spends the refresh budget of the whole
+ * address, which an office shares: one forgotten tab could sign every colleague
+ * behind the same router out. A refused session is not going to be accepted on
+ * the next attempt; signing in is what brings a new one.
+ */
+let refreshRefused = false
 
 /**
  * Whatever spends the refresh cookie - a refresh, a restore on boot, a switch -
@@ -106,21 +131,26 @@ export function useApi() {
   const auth = useAuthStore()
   const base = String(config.public.apiBase ?? '')
 
-  async function refreshOnce(): Promise<boolean> {
-    refreshInFlight ??= (async () => {
+  async function refreshOnce(): Promise<RefreshOutcome> {
+    refreshInFlight ??= (async (): Promise<RefreshOutcome> => {
       try {
         const res = await oneTabAtATime(() => fetch(`${base}/api/auth/refresh`, {
           method: 'POST',
           credentials: 'include',
           headers: { 'Content-Type': 'application/json' },
         }))
-        if (!res.ok) return false
+        if (res.status === 401 || res.status === 403) {
+          refreshRefused = true
+          return 'refused'
+        }
+        if (!res.ok) return 'unavailable'
 
         const data = await res.json()
         auth.setSession(data)
-        return true
+        refreshRefused = false
+        return 'renewed'
       } catch {
-        return false
+        return 'unavailable'
       } finally {
         // Cleared only after everyone waiting has resolved, so the next 401
         // starts a genuinely new attempt.
@@ -161,13 +191,21 @@ export function useApi() {
 
     let response = await send()
 
-    if (response.status === 401 && !options.skipAuthRetry) {
+    // A tab with no token whose session the server has already refused does not
+    // ask again: the answer will not change until someone signs in, which brings
+    // a token and lifts this.
+    if (response.status === 401 && !options.skipAuthRetry && !(refreshRefused && !auth.token)) {
       // Exactly one retry. A second 401 means the session is genuinely gone, and
       // looping would turn an expired login into a request storm.
-      if (await refreshOnce()) {
+      const outcome = await refreshOnce()
+      if (outcome === 'renewed') {
         response = await send()
-      } else {
+      } else if (outcome === 'refused') {
         auth.clear()
+      } else {
+        // The session is kept: the next call asks again. This one fails as the
+        // server being busy, not as "you are signed out".
+        throw new ApiError(503, 'session_unavailable', 'The session could not be renewed just now. Try again shortly.')
       }
     }
 

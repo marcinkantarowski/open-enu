@@ -92,6 +92,54 @@ test.describe('session', () => {
     await expect(page).not.toHaveURL(/\/login/)
   })
 
+  test('a busy server does not sign anyone out, and a refused session stops asking', async ({ page }) => {
+    // The notification bell asks once a minute; the clock runs those minutes
+    // without waiting for them.
+    await page.clock.install()
+    await signIn(page)
+
+    // From here every call answers as if the access token had expired, and the
+    // refresh answers what each half of the test needs.
+    let refreshAnswer = 429
+    let refreshes = 0
+    let refusals = 0
+    let calls = 0
+    await page.route(/\/api\//, async (route) => {
+      if (route.request().url().includes('/api/auth/refresh')) {
+        refreshes++
+        if (refreshAnswer === 401) refusals++
+        await route.fulfill({
+          status: refreshAnswer,
+          contentType: 'application/json',
+          headers: refreshAnswer === 429 ? { 'Retry-After': '60' } : {},
+          body: JSON.stringify({ error: { code: refreshAnswer === 429 ? 'too_many_requests' : 'unauthorized', message: '' } }),
+        })
+        return
+      }
+      calls++
+      await route.fulfill({ status: 401, contentType: 'application/json', body: JSON.stringify({ error: { code: 'unauthorized', message: '' } }) })
+    })
+
+    // A 429 on the refresh is the server's budget, not the end of the session:
+    // the person stays signed in and the next call asks again. At 60 refreshes
+    // an hour per address this signed a whole office out.
+    await page.clock.runFor('02:30')
+    expect(refreshes, 'the bell kept asking while the server was busy').toBeGreaterThan(1)
+    await expect(page.getByTestId('current-user')).toBeVisible()
+    await expect(page).not.toHaveURL(/\/login/)
+
+    // A refusal does end it - once. A tab left open after its session ended must
+    // not spend the address's budget every minute for as long as it is open.
+    refreshAnswer = 401
+    await page.clock.runFor('01:00')
+    await expect.poll(() => refusals, { message: 'the refusal was never asked for' }).toBe(1)
+    const callsAtRefusal = calls
+    await page.clock.runFor('05:00')
+    // Five more minutes of the bell, each one a 401 - and still the one refusal.
+    await expect.poll(() => calls - callsAtRefusal, { message: 'the bell stopped asking' }).toBeGreaterThanOrEqual(4)
+    expect(refusals, 'a refused session asked again').toBe(1)
+  })
+
   test('signing out clears the session and the guard takes effect immediately', async ({ page }) => {
     await signIn(page)
     await page.getByTestId('sign-out').click()
