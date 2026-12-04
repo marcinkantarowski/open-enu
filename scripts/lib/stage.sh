@@ -16,8 +16,25 @@
 #
 #  Also here: `on HOST cmd`, which runs a command on a host over ssh - or right
 #  here when HOST is `local`, which is what lets `make promote` work from the
-#  staging server itself when production is on the same box.
+#  staging server itself when production is on the same box - and `ssh_to`,
+#  the one way a script reaches a server.
 # =============================================================================
+
+# Batch mode (never a password prompt), a connect timeout, and a keepalive.
+#
+# The keepalive is the point. A release prints nothing for minutes while images
+# build; when the laptop changes network or a VPN drops in that time, the TCP
+# connection dies without a FIN. The server notices and ends the session; the
+# client, with no keepalive, waits for output forever - a deploy that had
+# finished on the server looked hung on the laptop for 40 minutes. Now the
+# client asks every 15s and gives up after four unanswered asks: about a
+# minute, then a non-zero exit. They are protocol messages, so a long silent
+# build on a live connection is never cut.
+#
+# Make targets carry the same options in $(SSH). `make shell-check` refuses a
+# bare ssh in scripts/ and in the Makefile.
+SSH_OPTS=(-o BatchMode=yes -o ConnectTimeout=15 -o ServerAliveInterval=15 -o ServerAliveCountMax=4)
+ssh_to() { ssh "${SSH_OPTS[@]}" "$@"; }
 
 stage_normalize() {
   case "${1:-}" in
@@ -63,6 +80,6 @@ on() {
   if [ "$host" = local ]; then
     bash -c "$*"
   else
-    ssh -o BatchMode=yes -o ConnectTimeout=15 "$host" "$@"
+    ssh_to "$host" "$@"
   fi
 }

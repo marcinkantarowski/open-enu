@@ -59,7 +59,7 @@ CONFIG="$(docker compose --project-directory "$ROOT" --env-file "$ROOT/.env" "${
 # The scheduler script and the Traefik config are mounted on purpose; the
 # application tree is not. A bind mount over /app means the image is no longer
 # what runs, and opcache never notices the difference.
-if grep -E '^\s+source: .*/(backend|frontend|manager|landing|ui-kit)' <<<"$CONFIG" | grep -q .; then
+if grep -qE '^\s+source: .*/(backend|frontend|manager|landing|ui-kit)' <<<"$CONFIG"; then
   bad "the production stack bind-mounts application source" \
       "images are immutable in production - that is what makes a rollback a tag change" \
       "$(grep -E '^\s+source: .*/(backend|frontend|manager|landing|ui-kit)' <<<"$CONFIG" | head -3)"
@@ -108,7 +108,7 @@ if [ -n "$unpinned" ]; then
   bad "an image is not pinned to a tag" \
       "\`latest\` means a pull in six months deploys a system nobody tested" \
       "$unpinned"
-elif grep -E '^\s+image: .*:latest$' <<<"$CONFIG" | grep -qv "${STACK:-open-enu}-"; then
+elif grep -qv "${STACK:-open-enu}-" < <(grep -E '^\s+image: .*:latest$' <<<"$CONFIG"); then
   bad "a third-party image is pinned to :latest" "pin a version"
 else
   log_ok "every third-party image is pinned"
@@ -267,7 +267,7 @@ IFILE="$ROOT/docker/compose.staging-images.yml"
 if [ -f "$IFILE" ]; then
   staging_invariants "image staging" "$FILE" "$IFILE"
   # The production rule, held here too: a project file could still mount source.
-  if grep -E '^\s+source: .*/(backend|frontend|manager|landing|ui-kit)' <<<"$STAGING_CONFIG" | grep -q .; then
+  if grep -qE '^\s+source: .*/(backend|frontend|manager|landing|ui-kit)' <<<"$STAGING_CONFIG"; then
     bad "image staging bind-mounts application source" \
         "it rehearses production's images - a mount means it runs something production does not"
   else
