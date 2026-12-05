@@ -21,7 +21,10 @@ nelmio_api_doc:
 
     areas:
         default:
-            path_patterns: ['^/api(?!/doc)']
+            # Every route under /api/. The spec itself is served at /doc.json, outside it;
+            # the old `^/api(?!/doc)` dropped every /api/doc… route (/api/documents).
+            # Guarded by tests/Arch/OpenApiCoverageTest.
+            path_patterns: ['^/api/']
 
 # This file exists so `openapi.json` can be generated, committed and diffed
 # (ADR-0012). A spec that is not checked drifts within a week, and it is the
