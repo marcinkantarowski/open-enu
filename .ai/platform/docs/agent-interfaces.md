@@ -70,8 +70,9 @@ It speaks JSON-RPC over stdio: `initialize`, `tools/list`, `tools/call`.
 
 Tools are **generated** from three sources, each contributing what only it knows:
 
-- `backend/openapi.json` - which operations are *published* (ADR-0012). A route that exists
-  but is not in the committed spec is not offered.
+- `backend/openapi.json` - which operations are *published* (ADR-0012). Every route under
+  `/api/` is in it - `tests/Arch/OpenApiCoverageTest` fails otherwise - so none is left out
+  by a pattern in `nelmio_api_doc.yaml`.
 - the router - the path, the method, and which segments are parameters.
 - `#[IsGranted]` - the permission a key must hold, which appears in every tool's
   description.
