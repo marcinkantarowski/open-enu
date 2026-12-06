@@ -17,9 +17,6 @@ test('an operator can view a workspace as one of its members, and the banner say
   const context = await browser.newContext({ ignoreHTTPSErrors: true })
   const page = await context.newPage()
 
-  // Both confirmations are deliberate friction in the product; accept them.
-  page.on('dialog', dialog => dialog.accept())
-
   await signInAsOperator(page, managerUrl, OPERATOR.email, OPERATOR.password)
 
   await page.getByRole('link', { name: PRIMARY_TENANT.name }).first().click()
@@ -30,9 +27,12 @@ test('an operator can view a workspace as one of its members, and the banner say
 
   // The console hands the session to the tenant app in a new tab rather than
   // rendering tenant screens itself.
+  // Asking first is deliberate friction in the product.
+  await owner.click()
+  await expect(page.getByTestId('impersonate-dialog')).toContainText(OWNER.email)
   const [impersonated] = await Promise.all([
     context.waitForEvent('page'),
-    owner.click(),
+    page.getByTestId('impersonate-confirm').click(),
   ])
 
   await impersonated.waitForLoadState()

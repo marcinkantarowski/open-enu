@@ -26,7 +26,8 @@ test('an owner makes a role, finds it as ticked when reopened, and deletes it', 
   await expect(dialog.getByTestId('role-permission-example.view').getByRole('checkbox')).toHaveAttribute('aria-checked', 'false')
   await dialog.getByRole('button', { name: /cancel|anuluj/i }).click()
 
-  page.once('dialog', confirm => confirm.accept())
-  await page.getByRole('button', { name: new RegExp(`${name}$`) }).nth(1).click()
+  await row.getByTestId('role-delete').click()
+  await expect(page.getByTestId('role-delete-dialog')).toContainText(name)
+  await page.getByTestId('role-delete-confirm').click()
   await expect(row).toHaveCount(0)
 })
