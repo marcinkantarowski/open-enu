@@ -5,6 +5,7 @@
   "webhook.add": "Dodaj endpoint",
   "webhook.url": "Adres URL",
   "webhook.urlHint": "Tylko https://. Ładunek jest podpisany, nie zaszyfrowany.",
+  "webhook.urlNotHttps": "Adres musi zaczynać się od https:// - ładunek jest podpisany, nie zaszyfrowany.",
   "webhook.events": "Zdarzenia",
   "webhook.eventsHint": "Endpoint otrzymuje tylko to, co subskrybuje.",
   "webhook.state": "Stan",

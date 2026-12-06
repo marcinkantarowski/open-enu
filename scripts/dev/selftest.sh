@@ -415,6 +415,10 @@ fails_when "i18n-check catches a gendered Polish string" \
   "$WORK/scripts/dev/check-i18n.sh" \
   "sed_inplace 's|nie pochodzi od Ciebie|nie Ty prosiłeś|' '$WORK/backend/src/Module/Identity/i18n/messages.pl.json'"
 
+fails_when "system-dialogs-check catches the browser's confirm()" \
+  "$WORK/scripts/dev/check-system-dialogs.sh" \
+  "printf '<script setup lang=\"ts\">\\nif (!confirm(\"Sure?\")) throw new Error()\\n</script>\\n' > '$WORK/ui-kit/app/components/SelftestConfirm.vue'"
+
 fails_when "typography-check catches a long dash" \
   "$WORK/scripts/dev/check-typography.sh" \
   "printf 'one \\342\\200\\224 two\\n' >> '$WORK/AGENTS.md'"
@@ -515,7 +519,7 @@ fails_when "agents-budget catches an oversized MODULE.md" \
 
 # And the clean tree must still pass - a check that fails on everything is no
 # more useful than one that fails on nothing.
-for c in check-modules check-docs check-i18n check-typography check-landing-seo check-symfony-line check-test-order agents-budget check-prod-compose; do
+for c in check-modules check-docs check-i18n check-typography check-system-dialogs check-landing-seo check-symfony-line check-test-order agents-budget check-prod-compose; do
   if "$WORK/scripts/dev/$c.sh" >/dev/null 2>&1; then
     ok "$c passes on a clean tree"
   else

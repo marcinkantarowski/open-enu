@@ -90,11 +90,13 @@ async function save() {
   }
 }
 
-async function act(member: Member, action: 'suspend' | 'reactivate') {
-  if (action === 'suspend' && !confirm(t('member.suspendConfirm', { name: nameOf(member) }))) return
+// Suspending asks first, in the product's own dialog (no system confirm()).
+const suspending = ref<Member | null>(null)
 
+async function act(member: Member, action: 'suspend' | 'reactivate') {
   try {
     await api.post(`/api/members/${member.id}/${action}`)
+    suspending.value = null
     toast.success(t('member.saved'))
     await refresh()
   } catch (error) {
@@ -153,7 +155,7 @@ function nameOf(member: Member): string {
               <UiButton variant="ghost" size="sm" :icon="RotateCcw" :aria-label="t('member.reactivateNamed', { name: nameOf(row) })" @click="act(row, 'reactivate')" />
             </UiTooltip>
             <UiTooltip v-else :content="t('member.suspend')">
-              <UiButton variant="ghost" size="sm" :icon="UserX" :aria-label="t('member.suspendNamed', { name: nameOf(row) })" @click="act(row, 'suspend')" />
+              <UiButton variant="ghost" size="sm" :icon="UserX" :aria-label="t('member.suspendNamed', { name: nameOf(row) })" data-testid="member-suspend" @click="suspending = row" />
             </UiTooltip>
           </div>
         </template>
@@ -178,6 +180,14 @@ function nameOf(member: Member): string {
         <UiButton variant="primary" type="submit" form="member-form" :loading="busy" data-testid="member-form-save">
           {{ dialog.member ? t('common.save') : t('member.invite') }}
         </UiButton>
+      </template>
+    </UiDialog>
+
+    <UiDialog :open="suspending !== null" :title="suspending ? t('member.suspendNamed', { name: nameOf(suspending) }) : ''" size="sm" @update:open="suspending = null">
+      <p class="text-sm" data-testid="member-suspend-dialog">{{ suspending ? t('member.suspendConfirm', { name: nameOf(suspending) }) : '' }}</p>
+      <template #footer>
+        <UiButton data-testid="member-suspend-cancel" @click="suspending = null">{{ t('common.cancel') }}</UiButton>
+        <UiButton variant="danger" data-testid="member-suspend-confirm" @click="suspending && act(suspending, 'suspend')">{{ t('member.suspend') }}</UiButton>
       </template>
     </UiDialog>
   </div>

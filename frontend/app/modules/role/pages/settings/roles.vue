@@ -92,11 +92,13 @@ async function save() {
   }
 }
 
-async function remove(role: Role) {
-  if (!confirm(t('role.deleteConfirm', { name: nameOf(role) }))) return
+// Deleting asks first, in the product's own dialog (no system confirm()).
+const removing = ref<Role | null>(null)
 
+async function remove(role: Role) {
   try {
     await api.del(`/api/roles/${role.key}`)
+    removing.value = null
     toast.success(t('role.deleted'))
     await refresh()
   } catch (error) {
@@ -143,7 +145,7 @@ async function remove(role: Role) {
               <UiButton variant="ghost" size="sm" :icon="Pencil" :aria-label="t('role.editNamed', { name: nameOf(row) })" data-testid="role-edit" @click="open(row)" />
             </UiTooltip>
             <UiTooltip v-if="!row.builtIn" :content="row.holders > 0 ? t('role.deleteHeld') : t('role.delete')">
-              <UiButton variant="ghost" size="sm" :icon="Trash2" :disabled="row.holders > 0" :aria-label="t('role.deleteNamed', { name: nameOf(row) })" @click="remove(row)" />
+              <UiButton variant="ghost" size="sm" :icon="Trash2" :disabled="row.holders > 0" :aria-label="t('role.deleteNamed', { name: nameOf(row) })" data-testid="role-delete" @click="removing = row" />
             </UiTooltip>
           </div>
         </template>
@@ -173,6 +175,14 @@ async function remove(role: Role) {
       <template #footer>
         <UiButton @click="dialog.open = false">{{ t('common.cancel') }}</UiButton>
         <UiButton variant="primary" type="submit" form="role-form" :loading="busy" data-testid="role-form-save">{{ t('common.save') }}</UiButton>
+      </template>
+    </UiDialog>
+
+    <UiDialog :open="removing !== null" :title="removing ? t('role.deleteNamed', { name: nameOf(removing) }) : ''" size="sm" @update:open="removing = null">
+      <p class="text-sm" data-testid="role-delete-dialog">{{ removing ? t('role.deleteConfirm', { name: nameOf(removing) }) : '' }}</p>
+      <template #footer>
+        <UiButton data-testid="role-delete-cancel" @click="removing = null">{{ t('common.cancel') }}</UiButton>
+        <UiButton variant="danger" data-testid="role-delete-confirm" @click="removing && remove(removing)">{{ t('role.delete') }}</UiButton>
       </template>
     </UiDialog>
   </div>

@@ -5,6 +5,7 @@
   "webhook.add": "Add endpoint",
   "webhook.url": "URL",
   "webhook.urlHint": "https:// only. The payload is signed, not encrypted.",
+  "webhook.urlNotHttps": "The address must start with https:// - the payload is signed, not encrypted.",
   "webhook.events": "Events",
   "webhook.eventsHint": "An endpoint receives only what it subscribes to.",
   "webhook.state": "State",
