@@ -277,8 +277,8 @@ backup-verify: ## Restore the latest OFF-BOX backup into a scratch database and 
 	@$(REMOTE)/backup-verify.sh "$(HOST)"
 
 .PHONY: restore
-restore: ## Put a backup back - destructive, asks for the database name: make restore HOST=deploy@ip [FILE=...]
-	@$(REMOTE)/restore.sh "$(HOST)" "$(FILE)"
+restore: ## Put a backup back - destructive, asks for the database name: make restore HOST=deploy@ip [FILE=...] [FILES=1]
+	@$(REMOTE)/restore.sh "$(HOST)" "$(FILE)" $(if $(FILES),--files)
 
 .PHONY: copystgdata
 copystgdata: ## Replace the LOCAL database with staging's, to look at a problem in its data (asks first; files stay on staging): make copystgdata [HOST=deploy@ip]

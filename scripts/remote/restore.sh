@@ -6,16 +6,25 @@
 #  rather than "yes": typing the name means having read which database is about
 #  to be replaced.
 #
-#  Usage: restore.sh HOST [BACKUP_FILE]
+#  Usage: restore.sh HOST [BACKUP_FILE] [--files]
 #         BACKUP_FILE defaults to the latest object at BACKUP_REMOTE.
+#         --files also puts back the storage volume from the same run: files the
+#         backup has are written over, files added since stay. For a new server,
+#         or a volume that was lost; a database mistake does not need it.
 # =============================================================================
 set -uo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ROOT="$(cd "$HERE/../.." && pwd)"
 . "$HERE/../lib/log.sh"
 
-HOST="${1:-}"; WHICH="${2:-}"
-[ -n "$HOST" ] || die "usage: restore.sh HOST [BACKUP_FILE]"
+HOST=""; WHICH=""; WITH_FILES=0
+for arg in "$@"; do
+  case "$arg" in
+    --files) WITH_FILES=1 ;;
+    *) if [ -z "$HOST" ]; then HOST="$arg"; elif [ -z "$WHICH" ]; then WHICH="$arg"; fi ;;
+  esac
+done
+[ -n "$HOST" ] || die "usage: restore.sh HOST [BACKUP_FILE] [--files]"
 
 . "$HERE/../lib/stage.sh"
 SLUG="$(project_slug "$ROOT")"
@@ -38,6 +47,7 @@ fi
 log_warn "About to REPLACE the contents of $DB_NAME on $HOST with:"
 log_info "  $WHICH"
 log_info "Everything written since that dump will be gone."
+[ "$WITH_FILES" -eq 0 ] || log_info "The storage volume gets the files of the same run back."
 echo
 printf '  Type the database name (%s) to confirm: ' "$DB_NAME"
 read -r answer </dev/tty
@@ -75,6 +85,18 @@ REMOTE "set -e
   $CO exec -T postgres psql -U \$(grep '^DB_USER=' .env | cut -d= -f2-) -d postgres \
     -c 'DROP DATABASE IF EXISTS $DB_NAME WITH (FORCE);' -c 'CREATE DATABASE $DB_NAME;'
   $CO exec -T postgres pg_restore -U \$(grep '^DB_USER=' .env | cut -d= -f2-) -d $DB_NAME --no-owner --no-privileges < /tmp/restore-\$\$/restored.dump
+  if [ $WITH_FILES -eq 1 ]; then
+    BASE='${WHICH%%.dump*}'
+    FILES=\$(rclone lsf \"\$BACKUP_REMOTE/\" --include \"\$BASE.files.tar*\" | head -1)
+    [ -n \"\$FILES\" ] || { echo \"no files bundle \$BASE.files.tar* at \$BACKUP_REMOTE\" >&2; exit 1; }
+    cd /tmp/restore-\$\$ && rclone copy \"\$BACKUP_REMOTE/\$FILES\" . --quiet
+    case \"\$FILES\" in
+      *.age) age --decrypt -i \"\$KEY\" -o files.tar \"\$FILES\" ;;
+      *) mv \"\$FILES\" files.tar ;;
+    esac
+    cd $APP_DIR
+    $CO run --rm --no-deps -T --user 0 --entrypoint tar api -xf - -C /app/var < /tmp/restore-\$\$/files.tar
+  fi
   rm -rf /tmp/restore-\$\$
 " || die "the restore failed - the application is still stopped; the safety dump is in $APP_DIR/backups"
 
