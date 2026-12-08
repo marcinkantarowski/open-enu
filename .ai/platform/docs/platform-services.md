@@ -90,7 +90,9 @@ Ciphertext at rest, plaintext in PHP, per-tenant key derived from `APP_ENCRYPTIO
 
 The cost: **an encrypted column cannot be searched or sorted in SQL.** For equality lookups
 add a sibling `*_hash` column written with `Encryptor::hashForLookup()` - that is how login
-finds a user by an encrypted email address.
+finds a user by an encrypted email address. The hash is keyed (HMAC), so it cannot be computed
+in SQL or outside the application; a column hashed before a key change is recomputed from a
+migration with `LookupRehash::column()`.
 
 ## Open-ended data
 

@@ -7,7 +7,15 @@ framework:
     session: false
 
     http_method_override: false
-    trusted_hosts: ~
+    # The hosts a request may name. Without the list an absolute URL built from
+    # the request - a signed download link, the address a payment provider is
+    # told to call back - carries whatever Host the client sent. Traefik routes
+    # by host already; this is the application refusing on its own account
+    # (a 400), so the rule survives a proxy that is misconfigured or absent.
+    # The public API host comes from DEFAULT_URI; the rest are the names used
+    # inside the stack: the container's own healthcheck and tests, and `api` -
+    # the service name another container (a Nuxt server) calls it by.
+    trusted_hosts: ['^localhost$', '^127\.0\.0\.1$', '^api$', '^%env(key:host:url:DEFAULT_URI)%$']
 
     # Behind Traefik. Without this, generated URLs are http:// and the client IP
     # is the proxy's - which would silently break rate limiting in Phase 3.

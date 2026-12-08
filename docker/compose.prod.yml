@@ -81,9 +81,11 @@ services:
       MERCURE_SUBSCRIBER_JWT_KEY: ${MERCURE_JWT_SECRET}
       # cors_origins, not a wildcard: the subscriber token is a cookie, and a
       # wildcard origin with credentials is refused by browsers anyway.
+      # No `anonymous` line at all: it is a flag, not a setting, so `anonymous 0`
+      # switched anonymous subscribers ON. Every update is private and reaches
+      # only a subscriber whose token names the topic; nobody else may connect.
       MERCURE_EXTRA_DIRECTIVES: |
         cors_origins https://app.${DOMAIN} https://manager.${DOMAIN}
-        anonymous 0
     networks: [net]
     labels:
       - traefik.enable=true
