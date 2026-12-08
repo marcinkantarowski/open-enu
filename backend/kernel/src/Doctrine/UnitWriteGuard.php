@@ -6,6 +6,7 @@ namespace OpenEnu\Kernel\Doctrine;
 
 use Doctrine\ORM\Event\PrePersistEventArgs;
 use Doctrine\ORM\Event\PreUpdateEventArgs;
+use OpenEnu\Kernel\Contract\UnitCandidatesInterface;
 use OpenEnu\Kernel\Contract\UnitScopedInterface;
 use Symfony\Component\HttpKernel\Exception\AccessDeniedHttpException;
 
@@ -49,12 +50,27 @@ final readonly class UnitWriteGuard
             return;
         }
 
-        if (!$this->scope->allowsUnit($entity->unitId())) {
+        if (!$this->scope->allowsUnit($entity->unitId()) && !$this->landsInScope($entity)) {
             throw new AccessDeniedHttpException(sprintf(
                 '%s cannot be written to unit %s: it is outside the units this request may see.',
                 $entity::class,
                 $entity->unitId() ?? '(the whole tenant)',
             ));
         }
+    }
+
+    /** A row with no unit yet, any of whose candidates the caller may see (UnitCandidatesInterface). */
+    private function landsInScope(UnitScopedInterface $entity): bool
+    {
+        if (!$entity instanceof UnitCandidatesInterface || $entity->unitId() !== null) {
+            return false;
+        }
+        foreach ($entity->unitCandidates() as $unitId) {
+            if ($this->scope->allowsUnit($unitId)) {
+                return true;
+            }
+        }
+
+        return false;
     }
 }
