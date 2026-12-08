@@ -184,6 +184,21 @@ for router in "${secure[@]}"; do
 done
 [ "$unlimited" -eq 0 ] && log_ok "every public router is behind the rate limit (${#secure[@]})"
 
+# ── 4c. every load-balancer healthcheck names a host ────────────────────────
+# Traefik polls a service at its container IP and sends that IP as Host. The API
+# refuses an untrusted Host with a 400 (framework.yaml trusted_hosts), Traefik
+# marks the service down, and the whole API answers "no available server" -
+# which is how the first staging deploy with trusted_hosts went down.
+unnamed=0
+while read -r service; do
+  [ -n "$service" ] || continue
+  grep -qF "traefik.http.services.$service.loadbalancer.healthcheck.hostname" <<<"$CONFIG" \
+    || { bad "service $service has a Traefik healthcheck without a hostname" \
+             "add traefik.http.services.$service.loadbalancer.healthcheck.hostname=<a host in trusted_hosts>"; unnamed=1; }
+done < <(grep -oE 'traefik\.http\.services\.[A-Za-z0-9_-]+\.loadbalancer\.healthcheck\.path' <<<"$CONFIG" \
+           | sed -E 's/^traefik\.http\.services\.//; s/\.loadbalancer.*$//' | sort -u)
+[ "$unnamed" -eq 0 ] && log_ok "every load-balancer healthcheck names a trusted host"
+
 # ── 5. no dev-only services leaked in ───────────────────────────────────────
 for service in mailpit webhook-echo e2e; do
   grep -qE "^  $service:" <<<"$CONFIG" \

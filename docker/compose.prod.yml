@@ -127,6 +127,10 @@ services:
       # Redis, and putting that on a 10-second loop turns a slow query into a
       # load-balancer flap.
       - traefik.http.services.${STACK:-open-enu}-api.loadbalancer.healthcheck.path=/health
+      # Without a hostname Traefik sends the container's IP as Host, and
+      # trusted_hosts answers 400: the API is marked down and every request gets
+      # "no available server". `api` is in trusted_hosts (framework.yaml).
+      - traefik.http.services.${STACK:-open-enu}-api.loadbalancer.healthcheck.hostname=api
       - traefik.http.services.${STACK:-open-enu}-api.loadbalancer.healthcheck.interval=10s
     healthcheck:
       # The body, not only the status: a crashed kernel still answers something.
