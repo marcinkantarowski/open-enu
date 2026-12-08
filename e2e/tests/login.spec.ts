@@ -124,7 +124,8 @@ test.describe('session', () => {
     // the person stays signed in and the next call asks again. At 60 refreshes
     // an hour per address this signed a whole office out.
     await page.clock.runFor('02:30')
-    expect(refreshes, 'the bell kept asking while the server was busy').toBeGreaterThan(1)
+    // The 2:00 tick's call and its refresh may still be on the way when the clock stops.
+    await expect.poll(() => refreshes, { message: 'the bell kept asking while the server was busy' }).toBeGreaterThan(1)
     await expect(page.getByTestId('current-user')).toBeVisible()
     await expect(page).not.toHaveURL(/\/login/)
 
