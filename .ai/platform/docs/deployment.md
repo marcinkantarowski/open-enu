@@ -190,14 +190,21 @@ things only you can provide:
    and fails unless the encrypted dump is listed on the remote.
 
 A backup run that cannot reach the remote, or would send a dump in the clear, exits 1: the
-nightly unit shows failed instead of logging a warning nobody reads. Seven days of nightly
-dumps and secrets bundles are kept on the remote; pre-deploy and manual dumps are not pruned.
+nightly unit shows failed instead of logging a warning nobody reads. A run is three files
+named alike - `<db>-<stamp>-<label>.dump`, `.secrets.tar` (`.env`, JWT keys, the edge's
+`acme.json`) and `.files.tar` (the `storage` volume: contracts, documents, attachments) -
+each `.age`-encrypted. A run that cannot read the files exits 1 as well. The timer's run is
+`nightly`, on a Sunday `weekly`, on the 1st `monthly`; the remote keeps 7 days, 28 days and
+92 days of them (ADR-0019). Pre-deploy and pre-restore runs skip the files; they and manual
+runs are not pruned.
 
 ```bash
 make backup-verify HOST=deploy@…    # pulls the latest REMOTE dump, restores it into a
                                     # scratch container, checks the schema and row counts
 make restore HOST=deploy@…          # destructive; asks for the database name, and takes a
                                     # safety dump of the current state first
+make restore HOST=deploy@… FILES=1  # also the storage volume from the same run - a new
+                                    # server, or a lost volume; files added since stay
 ```
 
 `backup-verify` reads the remote object, not a local copy - the remote one is what exists

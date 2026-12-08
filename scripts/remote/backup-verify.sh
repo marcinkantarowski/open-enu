@@ -48,6 +48,19 @@ LATEST="$(REMOTE "cd $APP_DIR && rclone lsf '$BACKUP_REMOTE/' --include '*.dump*
 
 log_ok "latest: $LATEST"
 
+# The files of the same run: listed, not fetched - they are the large part, and
+# a bundle that is there and not empty is what a run that read the volume leaves.
+case "$LATEST" in
+  *-pre-*) log_skip "a pre-deploy or pre-restore run - its files are in the nightly one" ;;
+  *)
+    FILES="$(REMOTE "rclone lsf '$BACKUP_REMOTE/' --format sp --separator ' ' --include '${LATEST%%.dump*}.files.tar*' 2>/dev/null | head -1")"
+    [ -n "$FILES" ] && [ "${FILES%% *}" -gt 0 ] 2>/dev/null || die "no files bundle next to $LATEST" \
+      "the dump restores rows that point at contracts and documents that are not backed up" \
+      "see why: ssh $HOST 'cd $APP_DIR && bash scripts/remote/backup.sh manual'"
+    log_ok "files: ${FILES#* } (${FILES%% *} bytes)"
+    ;;
+esac
+
 REMOTE "cd $APP_DIR && rclone copy '$BACKUP_REMOTE/$LATEST' /tmp/verify-$$/ --quiet" \
   || die "could not fetch $LATEST from $BACKUP_REMOTE"
 REMOTE "cat /tmp/verify-$$/$LATEST" > "$WORK/dump" || die "could not read the fetched dump"
