@@ -280,6 +280,34 @@ backup-verify: ## Restore the latest OFF-BOX backup into a scratch database and 
 restore: ## Put a backup back - destructive, asks for the database name: make restore HOST=deploy@ip [FILE=...] [FILES=1]
 	@$(REMOTE)/restore.sh "$(HOST)" "$(FILE)" $(if $(FILES),--files)
 
+.PHONY: rollback
+rollback: ## Back to the previous healthy release (code only): make rollback [STAGE=staging] [HOST=deploy@ip] [TO=commit] [DRY=1]
+	@$(SSH) "$(or $(HOST),$(if $(filter staging,$(STAGE)),$(STAGING_HOST),$(PROD_HOST)))" \
+	  "cd /opt/$(PROJECT_SLUG)-$(if $(filter staging,$(STAGE)),staging,prod) && TO='$(TO)' bash scripts/remote/rollback.sh $(if $(DRY),--dry-run)"
+
+.PHONY: units
+units: ## (Re)install a server's systemd units - stack, backup, watch, follow: make units [STAGE=staging] [HOST=deploy@ip]
+	@$(REMOTE)/install-units.sh "$(or $(HOST),$(if $(filter staging,$(STAGE)),$(STAGING_HOST),$(PROD_HOST)))" \
+	  "$(PROJECT_SLUG)-$(if $(filter staging,$(STAGE)),staging,prod)" "/opt/$(PROJECT_SLUG)-$(if $(filter staging,$(STAGE)),staging,prod)" \
+	  "$(if $(filter staging,$(STAGE)),staging,production)"
+
+.PHONY: alert-test
+alert-test: ## Send one test alert from a server to ALERT_WEBHOOK_URL: make alert-test [STAGE=staging] [HOST=deploy@ip]
+	@$(SSH) "$(or $(HOST),$(if $(filter staging,$(STAGE)),$(STAGING_HOST),$(PROD_HOST)))" \
+	  "cd /opt/$(PROJECT_SLUG)-$(if $(filter staging,$(STAGE)),staging,prod) && bash scripts/remote/watch.sh --test"
+
+.PHONY: replica
+replica: ## Stream production's database to a second server over an SSH tunnel (idempotent): make replica [PRIMARY=user@prod] [REPLICA=user@replica]
+	@$(REMOTE)/replica.sh setup "$(or $(PRIMARY),$(PROD_HOST))" "$(or $(REPLICA),$(REPLICA_HOST))"
+
+.PHONY: replica-drill
+replica-drill: ## Promote a throwaway copy of the replica and check it - the live replica is not touched: make replica-drill [REPLICA=user@replica]
+	@$(REMOTE)/replica.sh drill "$(or $(REPLICA),$(REPLICA_HOST))"
+
+.PHONY: replica-promote
+replica-promote: ## FAILOVER - the replica stops following and takes writes; asks first: make replica-promote [REPLICA=user@replica]
+	@$(REMOTE)/replica.sh promote "$(or $(REPLICA),$(REPLICA_HOST))"
+
 .PHONY: copystgdata
 copystgdata: ## Replace the LOCAL database with staging's, to look at a problem in its data (asks first; files stay on staging): make copystgdata [HOST=deploy@ip]
 	@$(REMOTE)/copy-staging-data.sh "$(or $(HOST),$(STAGING_HOST))"

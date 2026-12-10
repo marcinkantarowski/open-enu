@@ -102,6 +102,72 @@ Running `promote` from the staging server with production on **another** server 
 server holds an SSH key to production - a real widening of what a compromised staging box
 reaches. Promoting from your machine avoids it.
 
+## Staging follows a branch
+
+`STAGING_FOLLOW=main` in the **staging** `.env`, then `make units STAGE=staging` once: a timer
+on the server fetches every two minutes and, when `origin/main` moved, fast-forwards and
+releases - merged is deployed. It polls rather than being pushed to, so GitHub holds no key
+to the server. It moves only a checkout that is plainly following (on the branch, clean, not
+diverged); anything else is someone at work, and it waits until `make deploystaging` puts the
+checkout back. No CI gate: a red commit reaches staging, which is what staging is for;
+production's gate is `make promote`. A release that fails health is sent to
+`ALERT_WEBHOOK_URL`. `scripts/remote/follow.sh`.
+
+## Rolling back
+
+```bash
+make rollback                      # production, to the release before this one
+make rollback STAGE=staging DRY=1  # say what it would do
+make rollback TO=<commit>          # somewhere specific
+```
+
+Every release that passed its health check is a line in `.ops/releases.log` on the server;
+the target is the newest one whose commit differs from what runs now - something that was
+live and healthy, never a guess. Code only: migrations stay applied, and the script names
+the ones it steps over. When the schema is what broke, the way back is the pre-deploy dump
+(`make restore`). A rollback leaves HEAD detached on purpose, which also pauses a following
+staging; `make deploystaging` / `make promote` move it forward again.
+`scripts/remote/rollback.sh`.
+
+## Alerts
+
+`ALERT_WEBHOOK_URL` in a server's `.env` (a Slack incoming webhook, or anything that takes
+`{"text": …}`), then `make units` and `make alert-test`. `scripts/remote/watch.sh` runs every
+five minutes:
+
+| Where | Checks |
+|---|---|
+| production | `/health/deep` through the edge · disk · the last **complete off-box** backup (26 h) · certificates of the four hosts (14 days) · `pg_wal` size · the replica's slot and lag |
+| replica | disk · streaming · replay · production's `/health` **from outside** - the check left when the production server is what died · the last promotion drill (35 days) |
+| staging | disk |
+
+A check alerts on its second failure in a row (a release's restart is not a page), reminds
+every six hours, and says when it recovered. Thresholds are `WATCH_*` in `.env`, documented
+in the script. A server with no webhook logs the alert and fails its unit instead.
+
+## A streaming replica
+
+```bash
+make replica PRIMARY=deploy@prod-host REPLICA=user@replica-host   # idempotent
+make replica-drill                                                # rehearse a failover
+make replica-promote                                              # the real one; asks first
+```
+
+Production's postgres publishes 5432 on its **loopback** only
+(`docker/compose.replication.yml`, held there by `prod-check`). The replica holds an SSH key
+that production's `authorized_keys` lets forward to `127.0.0.1:5432` and do nothing else; a
+systemd unit on the replica keeps that tunnel up and a hot standby streams through it. No
+database port on any network, nothing new in a firewall. On production it adds a
+`replicator` role, a slot capped at 8 GB of held WAL, and `REPLICA_HOST` in `.env`, which
+keeps the port through every release.
+
+The **drill** copies the live standby into a throwaway container, promotes it, writes to it
+and compares its schema with the replica's - the live replica is never touched. A timer runs
+it monthly and `watch.sh` alerts when the last one is older than 35 days. **Promotion** is
+for when production's database is gone: the replica stops following and takes writes; serve
+from it by `buildprod` on a fresh server and a `pg_dump` from the promoted replica, then
+`make replica` against the new primary. `scripts/remote/replica.sh`.
+
 ## Subsequent releases without staging
 
 ```bash
@@ -244,6 +310,8 @@ on `web` with TLS settings, and lists the plain-HTTP routers it found.
 | Deploy failed mid-migration | The application containers were not restarted; the old ones are still serving (a database or Redis whose image changed was recreated). The pre-deploy dump is in `/opt/<slug>-prod/backups`; the rollback command is printed |
 | Need the database locally | `make tunnel HOST=… [STAGE=staging]` → `postgres://…@127.0.0.1:15432/…` for one session |
 | Need staging's data in the local stack | `make copystgdata` - replaces the local database and the local `APP_ENCRYPTION_KEY` with staging's (asks first); stored files are not copied |
+| An alert, and you want the detail | `ssh $HOST 'cd /opt/<slug>-prod && bash scripts/remote/watch.sh'` - every check with its reason |
+| The last release broke production | `make rollback` - code back to the previous healthy release; the schema stays |
 | Gone after a reboot | `systemctl status <slug>-prod.service` / `<slug>-staging.service` - the reason a kernel update at 4am is not an outage |
 
 ## What is checked, and what is not

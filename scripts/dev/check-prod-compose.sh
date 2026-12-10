@@ -102,6 +102,31 @@ for service in postgres redis; do
   fi
 done
 
+# ── 2b. a replica's port is on the loopback, and only there ─────────────────
+# compose.replication.yml publishes postgres for the replica's SSH tunnel. Bound
+# to 127.0.0.1 it is reachable from this server alone; bound to anything else
+# Docker puts it past ufw and onto the internet.
+REPL="$ROOT/docker/compose.replication.yml"
+if [ -f "$REPL" ]; then
+  RCONFIG="$(docker compose --project-directory "$ROOT" --env-file "$ROOT/.env" "${PROD_FILES[@]}" -f "$REPL" config 2>/dev/null)" \
+    || { bad "compose.replication.yml does not parse with compose.prod.yml"; RCONFIG=""; }
+  open="$(RCONFIG="$RCONFIG" python3 -c '
+import os, re
+block = re.search(r"^  postgres:\n(.*?)(?=^  \S|\Z)", os.environ["RCONFIG"], re.S | re.M)
+ports = re.findall(r"^      - (.*?)(?=^      - |^    \S|\Z)", re.search(r"^    ports:\n(.*?)(?=^    \S|\Z)", block.group(1), re.S | re.M).group(1), re.S | re.M) if block and "    ports:" in block.group(1) else []
+for p in ports:
+    ip = re.search(r"host_ip:\s*\"?([^\s\"]+)", p)
+    if not ip or ip.group(1) != "127.0.0.1":
+        print((ip.group(1) if ip else "0.0.0.0") + ":" + (re.search(r"published:\s*\"?(\d+)", p) or [None, "?"])[1])
+')"
+  if [ -n "$RCONFIG" ] && [ -n "$open" ]; then
+    bad "compose.replication.yml publishes postgres on $(tr '\n' ' ' <<<"$open")" \
+        "bind it to 127.0.0.1 - the replica comes in through an SSH tunnel, never over the network"
+  elif [ -n "$RCONFIG" ]; then
+    log_ok "the replica's postgres port is on the loopback only"
+  fi
+fi
+
 # ── 3. every image pinned ───────────────────────────────────────────────────
 unpinned="$(grep -E '^\s+image: ' <<<"$CONFIG" | grep -vE ':[A-Za-z0-9][A-Za-z0-9._-]*$' || true)"
 if [ -n "$unpinned" ]; then

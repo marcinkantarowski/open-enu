@@ -229,7 +229,7 @@ log_step "Guardrails actually fail when the rule is broken"
 # check and restored after, so one broken fixture cannot leak into the next
 # check and fail it for the wrong reason - which is exactly what happened the
 # first time a compose-file fixture was added here.
-RESTORABLE=(backend/src/Module manager/app/modules backend/composer.json backend/composer.lock backend/phpunit.dist.xml AGENTS.md docker/compose.dev.yml docker/compose.prod.yml docker/compose.staging.yml docker/compose.staging-images.yml docker/project scripts/dev scripts/lib ui-kit/app .ai .project.json landing/content)
+RESTORABLE=(backend/src/Module manager/app/modules backend/composer.json backend/composer.lock backend/phpunit.dist.xml AGENTS.md docker/compose.dev.yml docker/compose.prod.yml docker/compose.staging.yml docker/compose.staging-images.yml docker/compose.replication.yml docker/project scripts/dev scripts/lib ui-kit/app .ai .project.json landing/content)
 
 # fails_when <label> <check-script> <break-command>
 fails_when() {
@@ -426,6 +426,10 @@ fails_when "typography-check catches a long dash" \
 fails_when "prod-check catches a published database port" \
   "$WORK/scripts/dev/check-prod-compose.sh" \
   "sed_inplace 's|^  postgres:|  postgres:\\n    ports: [\"5432:5432\"]|' '$WORK/docker/compose.prod.yml'"
+
+fails_when "prod-check catches a replica port bound past the loopback" \
+  "$WORK/scripts/dev/check-prod-compose.sh" \
+  "sed_inplace 's|127.0.0.1:5432:5432|5432:5432|' '$WORK/docker/compose.replication.yml'"
 
 fails_when "prod-check catches a production cache kept on a volume" \
   "$WORK/scripts/dev/check-prod-compose.sh" \
