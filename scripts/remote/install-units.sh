@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # =============================================================================
-#  systemd: bring the stack back after a reboot, and back it up nightly.
+#  systemd: bring the stack back after a reboot, back it up nightly, watch it
+#  every five minutes, and (staging) follow a branch.
 # =============================================================================
 #  Without the first unit, a kernel update at 4am takes the product down until
 #  somebody notices. `restart: unless-stopped` covers a crashed container; it
@@ -53,7 +54,37 @@ UNIT
 
   \$SUDO systemctl daemon-reload
   \$SUDO systemctl enable --now $SLUG.service >/dev/null 2>&1
-  [ '$STAGE' = production ] || exit 0
+
+  # watch.sh every five minutes on every stage (staging: disk only); on staging
+  # also follow.sh every two, which does nothing until STAGING_FOLLOW is set.
+  unit_timer() { # <name> <script> <OnUnitActiveSec> <description>
+    \$SUDO tee /etc/systemd/system/$SLUG-\$1.service >/dev/null <<UNIT
+[Unit]
+Description=$SLUG \$4
+After=docker.service
+
+[Service]
+Type=oneshot
+User=$USER_NAME
+WorkingDirectory=$APP_DIR
+ExecStart=/bin/bash $APP_DIR/scripts/remote/\$2
+UNIT
+    \$SUDO tee /etc/systemd/system/$SLUG-\$1.timer >/dev/null <<UNIT
+[Unit]
+Description=$SLUG \$4
+
+[Timer]
+OnBootSec=3min
+OnUnitActiveSec=\$3
+
+[Install]
+WantedBy=timers.target
+UNIT
+    \$SUDO systemctl daemon-reload
+    \$SUDO systemctl enable --now $SLUG-\$1.timer >/dev/null 2>&1
+  }
+  unit_timer watch watch.sh 5min 'watch (alerts to ALERT_WEBHOOK_URL)'
+  [ '$STAGE' = production ] || { unit_timer follow follow.sh 2min 'follows STAGING_FOLLOW'; exit 0; }
 
   \$SUDO tee /etc/systemd/system/$SLUG-backup.service >/dev/null <<UNIT
 [Unit]
@@ -88,8 +119,11 @@ UNIT
 " || { log_warn "could not install systemd units (needs sudo on the server)"; exit 1; }
 
 log_ok "$SLUG.service enabled - the stack returns after a reboot"
+log_ok "$SLUG-watch.timer enabled - every 5 min, alerts to ALERT_WEBHOOK_URL (test: bash scripts/remote/watch.sh --test)"
 if [ "$STAGE" = production ]; then
   log_ok "$SLUG-backup.timer enabled - nightly at 03:17 (+ up to 15 min jitter)"
+else
+  log_ok "$SLUG-follow.timer enabled - every 2 min, once STAGING_FOLLOW=<branch> is in .env"
 fi
 # The last command is the exit status: a bare `[ ] &&` here made every staging
 # run report a failure after the units were installed.

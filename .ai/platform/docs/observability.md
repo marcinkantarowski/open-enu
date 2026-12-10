@@ -56,6 +56,7 @@ design names: the command bus, the outbox handler, and the webhook delivery job.
 |---|---|
 | What happened to *this* request? | `X-Request-Id` from the response, then `make logs-api` |
 | Did the email send, and in which language? | `https://mail.${DOMAIN}` |
+| Is anything wrong on a server? | `ALERT_WEBHOOK_URL` + `scripts/remote/watch.sh` - deployment.md → *Alerts* |
 | Is anything stuck? | Operator console → Workers, or `make console CMD="messenger:failed:show"` |
 | Did we deliver that webhook? | Settings → Webhooks → Deliveries, per attempt with the response code |
 | Why did a background job stop? | `messenger:failed:show {id} --transport=failed -vv` |

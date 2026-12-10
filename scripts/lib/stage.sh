@@ -55,10 +55,10 @@ project_slug() {
 stage_stack() { echo "$1-$(stage_short "$2")"; }            # <slug> <stage>
 stage_dir()   { echo "/opt/$(stage_stack "$1" "$2")"; }      # <slug> <stage>
 
-# stage_compose_files <stage> [staging mode]
+# stage_compose_files <stage> [staging mode] [replica host]
 stage_compose_files() {
   if [ "$1" = production ]; then
-    echo "docker/compose.prod.yml"
+    echo "docker/compose.prod.yml${3:+:docker/compose.replication.yml}"
   elif [ "${2:-dev}" = images ]; then
     echo "docker/compose.prod.yml:docker/compose.staging-images.yml"
   else

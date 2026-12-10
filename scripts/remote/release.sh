@@ -44,7 +44,7 @@ STACK="$(env_value STACK)"
 set_env() {
   [ "$(env_value "$1")" = "$2" ] && return 0
   if grep -q "^$1=" .env; then sed_inplace "s|^$1=.*|$1=$2|" .env; else echo "$1=$2" >> .env; fi
-  log_info "$1=$2 (follows STAGING_MODE)"
+  log_info "$1=$2 (follows ${3:-STAGING_MODE})"
 }
 
 MODE=""
@@ -55,12 +55,24 @@ if [ "$STAGE" = staging ]; then
   if [ "$MODE" = images ]; then set_env APP_ENV prod; set_env APP_DEBUG 0
   else set_env APP_ENV dev; set_env APP_DEBUG 1; fi
 fi
+# Production with a replica publishes postgres on the loopback for its tunnel
+# (docker/compose.replication.yml); replica.sh sets REPLICA_HOST.
+if [ "$STAGE" = production ]; then
+  set_env COMPOSE_FILE "$(stage_compose_files production "" "$(env_value REPLICA_HOST)")" REPLICA_HOST
+fi
 compose_init "$ROOT"
 AT="$(git rev-parse --short HEAD 2>/dev/null || echo 'a working tree')"
 
 rollback_hint() {
   [ -n "$BEFORE" ] || return 0
-  log_info "roll back: cd $ROOT && git checkout --detach $BEFORE && bash scripts/remote/release.sh"
+  log_info "roll back: make rollback HOST=… (from your machine), or here: bash scripts/remote/rollback.sh"
+}
+
+# Every release that passed its health check, one line each: "<UTC time> <commit>".
+# rollback.sh goes back to the line before the last; .ops/ is never in git.
+record_release() {
+  mkdir -p "$ROOT/.ops"
+  printf '%s %s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$(git rev-parse HEAD)" >> "$ROOT/.ops/releases.log"
 }
 fail() { log_fail "$@" || true; rollback_hint; exit 1; }
 
@@ -85,6 +97,10 @@ prune_build_leftovers() {
 }
 
 log_step "Releasing $AT to $STACK ($STAGE)"
+
+# The commit being released, so an error report names the deploy it came from
+# (SENTRY_RELEASE, read by the Sentry SDKs when a project installs them).
+set_env SENTRY_RELEASE "$(git rev-parse --short=12 HEAD 2>/dev/null)" "the commit released"
 
 # Derived files are regenerated from .env, which is preserved. Skipping this is
 # how a variable added upstream is missing on the server.
@@ -141,6 +157,7 @@ release_images() {
     if grep -q '"status":"ok"' < <(probe); then
       log_ok "deep health check green"
       log_ok "$DOMAIN is running $AT$([ "$STAGE" = staging ] && echo " - production's images, as staging")"
+      record_release
       prune_build_leftovers
       exit 0
     fi
@@ -167,6 +184,7 @@ case "$STAGE/$MODE" in
     # allowlist, and this server's own address is not on it.
     if grep -q '"status":"ok"' < <("${COMPOSE[@]}" exec -T api curl -fsS --max-time 10 http://localhost/health/deep 2>/dev/null); then
       log_ok "staging is running $AT - edit, and it reloads"
+      record_release
       prune_build_leftovers
       exit 0
     fi

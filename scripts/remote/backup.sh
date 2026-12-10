@@ -159,3 +159,5 @@ find "$LOCAL_DIR" -type f -mtime +2 -delete 2>/dev/null || true
 [ "$OFFBOX" = ok ] || die "backup incomplete ($LABEL): the dump is on this disk only"
 [ "$PARTIAL" -eq 0 ] || die "backup incomplete ($LABEL): the database is backed up, the files are not"
 log_ok "backup complete ($LABEL)"
+# What watch.sh reads: the time of the last run that reached the remote whole.
+mkdir -p "$ROOT/.ops" && date -u +%s > "$ROOT/.ops/backup.ok"
