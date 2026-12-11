@@ -16,6 +16,7 @@ set -uo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ROOT="$(cd "$HERE/../.." && pwd)"
 . "$HERE/../lib/log.sh"
+. "$HERE/../lib/age.sh"
 
 HOST="${1:-}"
 [ -n "$HOST" ] || die "usage: backup-verify.sh HOST" "example: make backup-verify HOST=deploy@203.0.113.42"
@@ -85,6 +86,10 @@ if [[ "$LATEST" == *.age ]]; then
   [ -n "${BACKUP_AGE_KEY_FILE:-}" ] || die "this backup is encrypted and no private key was given" \
     "BACKUP_AGE_KEY_FILE=~/.config/age/${SLUG}.txt make backup-verify HOST=$HOST" \
     "the private half is deliberately NOT on the server - that is the point of it"
+  if grep -q '^AGE-SECRET-KEY-PQ-' "$BACKUP_AGE_KEY_FILE" 2>/dev/null && ! age_pq_capable "$(age --version 2>/dev/null)"; then
+    die "the key is post-quantum and this machine's age ($(age --version 2>/dev/null || echo none)) cannot read it" \
+      "age 1.3 or newer: brew upgrade age  /  your package manager"
+  fi
   age --decrypt -i "$BACKUP_AGE_KEY_FILE" -o "$WORK/dump.plain" "$WORK/dump" \
     || die "decryption failed - wrong key?"
   mv "$WORK/dump.plain" "$WORK/dump"

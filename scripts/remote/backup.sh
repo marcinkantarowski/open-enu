@@ -25,6 +25,7 @@ ROOT="$(cd "$HERE/../.." && pwd)"
 cd "$ROOT" || die "cannot enter $ROOT"
 set -a; . ./.env; set +a
 . "$HERE/../lib/rclone.sh"
+. "$HERE/../lib/age.sh"
 rclone_env
 
 COMPOSE=(docker compose --env-file "$ROOT/.env" -f "$ROOT/docker/compose.prod.yml")
@@ -60,6 +61,8 @@ if [ "$LABEL" = intraday ]; then
   fi
   if [ $((10#$(date -u +%H) % 2)) -eq 0 ]; then
     [ -n "${BACKUP_AGE_PUBKEY:-}" ] || die "refusing to send a dump unencrypted: BACKUP_AGE_PUBKEY is not set"
+    ! age_key_is_pq "$BACKUP_AGE_PUBKEY" || age_pq_capable "$(age --version 2>/dev/null)" \
+      || die "BACKUP_AGE_PUBKEY is post-quantum and this server's age is too old for it" "make buildprod installs age $AGE_VERSION"
     DUMP="$LOCAL_DIR/${DB_NAME}-${STAMP}-intraday.dump"
     "${COMPOSE[@]}" exec -T postgres pg_dump -Fc -U "$DB_USER" "$DB_NAME" > "$DUMP" 2>/dev/null && [ -s "$DUMP" ] \
       || { rm -f "$DUMP"; die "pg_dump failed"; }
@@ -149,14 +152,28 @@ if [ -z "${BACKUP_AGE_PUBKEY:-}" ]; then
   log_warn "BACKUP_AGE_PUBKEY is not set - keeping the dump in the clear, on this disk only"
 elif ! command -v age >/dev/null 2>&1; then
   log_warn "age is not installed - keeping the dump in the clear, on this disk only"
+elif age_key_is_pq "$BACKUP_AGE_PUBKEY" && ! age_pq_capable "$(age --version 2>/dev/null)"; then
+  # Not a warning: an encryption that cannot happen must fail the run, and the
+  # dump stays here, unencrypted, rather than leaving that way.
+  log_fail "BACKUP_AGE_PUBKEY is post-quantum (age1pq1...) and this server's age $(age --version 2>/dev/null) cannot encrypt to it" \
+    "make buildprod installs age $AGE_VERSION (scripts/lib/age.sh)" || true
 else
   ENCRYPTED=1
   for f in "$DUMP" "$BUNDLE" "$FILES"; do
     [ -f "$f" ] || continue
-    age --encrypt -r "$BACKUP_AGE_PUBKEY" -o "$f.age" "$f" && rm -f "$f"
+    # A failed encryption used to leave no .age file, and the copy below skips
+    # a file that is not there - so the run "succeeded" with nothing off the box.
+    if age --encrypt -r "$BACKUP_AGE_PUBKEY" -o "$f.age" "$f"; then
+      rm -f "$f"
+    else
+      log_fail "age could not encrypt $(basename "$f")" || true
+      rm -f "$f.age"; ENCRYPTED=0
+    fi
   done
-  DUMP="$DUMP.age"; BUNDLE="$BUNDLE.age"; [ -z "$FILES" ] || FILES="$FILES.age"
-  log_ok "encrypted to the backup public key"
+  if [ "$ENCRYPTED" -eq 1 ]; then
+    DUMP="$DUMP.age"; BUNDLE="$BUNDLE.age"; [ -z "$FILES" ] || FILES="$FILES.age"
+    log_ok "encrypted to the backup public key"
+  fi
 fi
 
 # ── 4. off the box ──────────────────────────────────────────────────────────

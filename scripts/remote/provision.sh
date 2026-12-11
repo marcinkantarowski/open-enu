@@ -29,7 +29,7 @@
 set -uo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ROOT="$(cd "$HERE/../.." && pwd)"
-. "$HERE/../lib/log.sh"; . "$HERE/../lib/stage.sh"
+. "$HERE/../lib/log.sh"; . "$HERE/../lib/stage.sh"; . "$HERE/../lib/age.sh"
 
 HOST="${1:-}"; DOMAIN="${2:-}"; REPO="${4:-}"; REF="${5:-main}"
 STAGE="$(stage_normalize "${3:-staging}")" || die "STAGE must be staging or production, got: ${3:-}"
@@ -87,17 +87,27 @@ fi
 # keeps the dump on the same disk and says so in a log nobody reads - so they are
 # installed here, not left for somebody to remember. Separate from Docker: a
 # server image with Docker already on it has neither.
-if REMOTE "command -v age >/dev/null 2>&1 && command -v rclone >/dev/null 2>&1"; then
-  log_skip "age and rclone already installed"
+if REMOTE "command -v rclone >/dev/null 2>&1"; then
+  log_skip "rclone already installed"
 else
   REMOTE "set -e
     SUDO=\$([ \$(id -u) -eq 0 ] && echo '' || echo sudo)
     export DEBIAN_FRONTEND=noninteractive
     \$SUDO apt-get update -qq
-    \$SUDO apt-get install -y -qq age rclone
-  " || die "installing age and rclone failed" \
-         "they need root on the server, like Docker: run once as root@, or give $DEPLOY_USER passwordless sudo"
-  log_ok "age and rclone installed"
+    \$SUDO apt-get install -y -qq rclone
+  " || die "installing rclone failed" \
+         "it needs root on the server, like Docker: run once as root@, or give $DEPLOY_USER passwordless sudo"
+  log_ok "rclone installed"
+fi
+# age from its release, not apt: the distribution's is too old to encrypt to a
+# post-quantum key (scripts/lib/age.sh).
+SERVER_AGE="$(REMOTE "age --version 2>/dev/null" || true)"
+if age_pq_capable "$SERVER_AGE"; then
+  log_skip "age $SERVER_AGE already installed (post-quantum keys work)"
+else
+  REMOTE "$(age_install_script)" || die "installing age $AGE_VERSION failed" \
+    "it needs root and github.com from the server; the archive is checked against scripts/lib/age.sh"
+  log_ok "age $AGE_VERSION installed (checksum verified)"
 fi
 
 # ── 2. the deploy user, created in lockout-safe order ───────────────────────
@@ -346,7 +356,7 @@ elif [ "$STAGE" = production ]; then
   # taken now and looked for where it is supposed to be.
   if [ -z "$AGE_PUB" ]; then
     log_fail "BACKUP_AGE_PUBKEY is not set - the dump would leave this server unencrypted" \
-      "generate the pair on YOUR machine:  age-keygen -o ~/.config/age/<project>.txt" \
+      "generate the pair on YOUR machine:  age-keygen -o ~/.config/age/<project>.txt  (age >= 1.3: post-quantum)" \
       "put the public half (age1...) in .env on the server; the private half never goes there"
     exit 1
   fi
