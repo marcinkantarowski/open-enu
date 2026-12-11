@@ -248,7 +248,13 @@ attacker holding the server can decrypt protects against disk failure and nothin
 things only you can provide:
 
 1. A key pair, made on your machine: `age-keygen -o ~/.config/age/<project>.txt`. The
-   public half (`age1...`) goes in `.env` on the server as `BACKUP_AGE_PUBKEY`.
+   public half goes in `.env` on the server as `BACKUP_AGE_PUBKEY`. With age 1.3 or newer
+   it is **post-quantum** (`age1pq1...`, about 2000 characters) - keep it so: the dump and
+   the secrets bundle (with `STORAGE_KEK`, which opens every stored file) are the only
+   public-key ciphertext in the backups, and a copy taken today can wait for a quantum
+   computer. The distribution's age is too old to encrypt to it, so `buildprod` installs
+   the release pinned and checksummed in `scripts/lib/age.sh`; a classic `age1...` key works
+   too. The private half goes to a password manager, never to the server.
 2. An rclone remote for the **deploy user** (the nightly unit runs as it):
    `ssh deploy@… rclone config`. Give it the narrowest access the storage offers - the token
    sits on the server, and whoever takes the server takes the token.
