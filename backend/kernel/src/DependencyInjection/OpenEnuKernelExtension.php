@@ -198,6 +198,8 @@ final class OpenEnuKernelExtension extends Extension implements PrependExtension
         // Where the local storage adapter keeps files. Outside public/, so a
         // file is only ever reachable through a signed, expiring URL.
         $container->setParameter('open_enu.storage.root', '%kernel.project_dir%/var/storage');
+        // local://var/storage or s3://bucket[/prefix] (StorageAdapterFactory).
+        $container->setParameter('open_enu.storage.dsn', '%env(default:open_enu.empty:STORAGE_DSN)%');
         $container->setParameter('open_enu.storage.max_upload_mb', '%env(int:default:open_enu_upload_default:STORAGE_MAX_UPLOAD_MB)%');
         $container->setParameter('open_enu_upload_default', 25);
 

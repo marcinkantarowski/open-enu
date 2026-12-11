@@ -90,10 +90,14 @@ health_primary() {
 }
 
 backup() {
-  [ -n "$(env_value BACKUP_REMOTE)" ] || { echo "BACKUP_REMOTE is empty - nothing leaves this server"; return 1; }
+  [ -n "$(env_value BACKUP_REMOTE)$(env_value BACKUP_S3_BUCKET)" ] || { echo "BACKUP_REMOTE and BACKUP_S3_BUCKET are empty - nothing leaves this server"; return 1; }
   [ -s .ops/backup.ok ] || { echo "no complete off-box backup recorded yet"; return 1; }
   local age=$(( (NOW - $(cat .ops/backup.ok)) / 3600 ))
   [ "$age" -lt "$(num WATCH_BACKUP_HOURS 26)" ] || { echo "the last complete backup is ${age}h old"; return 1; }
+  # The hourly one, once it has run at all: two missed hours in a row.
+  [ -s .ops/backup-intraday.ok ] || return 0
+  age=$(( (NOW - $(cat .ops/backup-intraday.ok)) / 3600 ))
+  [ "$age" -lt 3 ] || { echo "the last intraday backup is ${age}h old"; return 1; }
 }
 
 certificates() {

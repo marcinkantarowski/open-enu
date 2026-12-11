@@ -12,7 +12,10 @@
 #  with the server can decrypt is a backup that protects against disk failure
 #  and nothing else.
 #
-#  Usage: backup.sh [--pre-migrate]
+#  Usage: backup.sh [--pre-migrate | intraday | manual]
+#
+#  intraday (hourly, between the nightly runs): the files new since the last
+#  run, and on even hours a dump of the database to <remote>/intraday/.
 # =============================================================================
 set -uo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -21,6 +24,8 @@ ROOT="$(cd "$HERE/../.." && pwd)"
 
 cd "$ROOT" || die "cannot enter $ROOT"
 set -a; . ./.env; set +a
+. "$HERE/../lib/rclone.sh"
+rclone_env
 
 COMPOSE=(docker compose --env-file "$ROOT/.env" -f "$ROOT/docker/compose.prod.yml")
 STAMP="$(date -u +%Y%m%dT%H%M%SZ)"
@@ -36,6 +41,37 @@ if [ "$LABEL" = nightly ]; then
 fi
 
 mkdir -p "$LOCAL_DIR"
+
+# ── intraday ────────────────────────────────────────────────────────────────
+# Between two nightly runs a day of work is otherwise only on the server and the
+# replica - and a replica copies a mistaken DELETE as faithfully as anything.
+# Files: an incremental copy, only what is new. Database: a full dump every
+# second hour (pg_dump has no increments; it reads a snapshot and blocks no
+# writer), into intraday/, which the bucket's own lifecycle rule keeps for a
+# few days. No secrets bundle and no tar: the nightly run carries those.
+if [ "$LABEL" = intraday ]; then
+  [ -n "${BACKUP_REMOTE:-}" ] || die "an intraday backup needs BACKUP_REMOTE (or BACKUP_S3_*)"
+  if [ -n "$STORAGE_REMOTE" ]; then
+    rclone copy "$STORAGE_REMOTE" "$BACKUP_REMOTE/files" --quiet \
+      || die "rclone could not copy the files from $STORAGE_REMOTE"
+    log_ok "new files copied to $BACKUP_REMOTE/files"
+  else
+    log_skip "files are on the local volume - the nightly run carries them"
+  fi
+  if [ $((10#$(date -u +%H) % 2)) -eq 0 ]; then
+    [ -n "${BACKUP_AGE_PUBKEY:-}" ] || die "refusing to send a dump unencrypted: BACKUP_AGE_PUBKEY is not set"
+    DUMP="$LOCAL_DIR/${DB_NAME}-${STAMP}-intraday.dump"
+    "${COMPOSE[@]}" exec -T postgres pg_dump -Fc -U "$DB_USER" "$DB_NAME" > "$DUMP" 2>/dev/null && [ -s "$DUMP" ] \
+      || { rm -f "$DUMP"; die "pg_dump failed"; }
+    age --encrypt -r "$BACKUP_AGE_PUBKEY" -o "$DUMP.age" "$DUMP" && rm -f "$DUMP" || die "age failed"
+    rclone copy "$DUMP.age" "$BACKUP_REMOTE/intraday/" --quiet || die "rclone could not copy the dump to $BACKUP_REMOTE/intraday"
+    rm -f "$DUMP.age"
+    rclone delete "$BACKUP_REMOTE/intraday/" --min-age 3d --quiet 2>/dev/null || true
+    log_ok "dump copied to $BACKUP_REMOTE/intraday/"
+  fi
+  mkdir -p "$ROOT/.ops" && date -u +%s > "$ROOT/.ops/backup-intraday.ok"
+  exit 0
+fi
 
 # ── 1. dump ─────────────────────────────────────────────────────────────────
 DUMP="$LOCAL_DIR/${DB_NAME}-${STAMP}-${LABEL}.dump"
@@ -90,12 +126,18 @@ FILES=""
 case "$LABEL" in
   pre-*) ;;
   *)
-    FILES="$BASE.files.tar"
-    if "${READER[@]}" api -cf - -C /app/var storage > "$FILES" 2>/dev/null && [ -s "$FILES" ]; then
-      log_ok "files $(du -h "$FILES" | cut -f1) → $(basename "$FILES")"
+    if [ -n "$STORAGE_REMOTE" ]; then
+      # Files in a bucket (STORAGE_DSN=s3://) are not tarred: step 4 copies
+      # them bucket to bucket, already encrypted with their tenant's key.
+      log_info "files are in $STORAGE_REMOTE - copied off the box in step 4"
     else
-      log_fail "could not read the storage volume - this backup has no files" || true
-      rm -f "$FILES"; FILES=""; PARTIAL=1
+      FILES="$BASE.files.tar"
+      if "${READER[@]}" api -cf - -C /app/var storage > "$FILES" 2>/dev/null && [ -s "$FILES" ]; then
+        log_ok "files $(du -h "$FILES" | cut -f1) → $(basename "$FILES")"
+      else
+        log_fail "could not read the storage volume - this backup has no files" || true
+        rm -f "$FILES"; FILES=""; PARTIAL=1
+      fi
     fi
     ;;
 esac
@@ -139,6 +181,25 @@ else
       || { log_fail "rclone could not copy $(basename "$f") to $BACKUP_REMOTE" || true; OFFBOX=failed; }
   done
   [ "$OFFBOX" = ok ] && log_ok "copied to $BACKUP_REMOTE"
+
+  # Files in a bucket go to <remote>/files/, object for object and only what is
+  # new: they are ciphertext already (each tenant's key, sealed by STORAGE_KEK,
+  # which is in the age-encrypted secrets bundle), so age would add nothing but
+  # a full re-upload every night. Nothing is deleted there - a file removed in
+  # the application stays until the backup bucket's lifecycle expires it.
+  if [ -n "$STORAGE_REMOTE" ] && [ "$OFFBOX" = ok ]; then
+    case "$LABEL" in
+      pre-*) ;;
+      *)
+        if rclone copy "$STORAGE_REMOTE" "$BACKUP_REMOTE/files" --quiet; then
+          log_ok "files copied from $STORAGE_REMOTE to $BACKUP_REMOTE/files"
+        else
+          log_fail "rclone could not copy the files from $STORAGE_REMOTE" || true
+          PARTIAL=1
+        fi
+        ;;
+    esac
+  fi
   # The files are the large part; off the box is where they are kept.
   [ "$OFFBOX" = ok ] && [ -n "$FILES" ] && rm -f "$FILES"
 
@@ -147,6 +208,8 @@ else
   # Applied where the backups live: pruning locally while the bucket grows
   # forever is the usual way this goes wrong. Pre-deploy and manual runs stay.
   # `*-secrets.tar*` is the bundle's name before it carried the run's label.
+  # A backup user without delete rights (BACKUP_S3_*) is refused here, quietly:
+  # the bucket's lifecycle rule is the retention then.
   rclone delete "$BACKUP_REMOTE/" --min-age 7d --include "*-nightly.*" --include "*-secrets.tar*" --quiet 2>/dev/null || true
   rclone delete "$BACKUP_REMOTE/" --min-age 28d --include "*-weekly.*" --quiet 2>/dev/null || true
   rclone delete "$BACKUP_REMOTE/" --min-age 92d --include "*-monthly.*" --quiet 2>/dev/null || true

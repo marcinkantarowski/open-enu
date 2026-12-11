@@ -483,6 +483,14 @@ ci: check-tools env-check arch test-db test smoke typecheck e2e ## The full gate
 ##@ Database
 # ═════════════════════════════════════════════════════════════════════════════
 
+.PHONY: storage-check
+storage-check: ## Write, read back and delete one encrypted file on the configured storage (STORAGE_DSN)
+	@$(CONSOLE) app:storage:check
+
+.PHONY: storage-encrypt
+storage-encrypt: ## Encrypt the volume's files and move them to the configured storage; DRY=1 counts only
+	@$(CONSOLE) app:storage:encrypt $(if $(DRY),--dry-run)
+
 .PHONY: migrate
 migrate: ## Run pending migrations
 	@$(CONSOLE) doctrine:migrations:migrate --no-interaction --allow-no-migration

@@ -276,6 +276,25 @@ make restore HOST=deploy@… FILES=1  # also the storage volume from the same ru
 `backup-verify` reads the remote object, not a local copy - the remote one is what exists
 after the disk dies.
 
+**A backup bucket from `.env`.** Instead of an rclone remote, set `BACKUP_S3_ENDPOINT`,
+`_REGION`, `_BUCKET`, `_ACCESS_KEY` and `_SECRET_KEY`: the scripts build the remote from them
+(`scripts/lib/rclone.sh`, `scripts/remote/rclone.sh` for a command by hand) and
+`BACKUP_REMOTE` defaults to `backup:<bucket>/<db>`. Give that user write and read but **not
+delete**, and let the bucket's lifecycle rule expire old copies: a server taken together with
+its key cannot then destroy the backups. The 7/4/3 pruning is refused and ignored.
+
+**Files in a bucket** (`STORAGE_DSN=s3://…`) are not tarred: each run copies what is new to
+`<remote>/files/`, object for object. They are ciphertext already - each tenant's key, sealed
+by `STORAGE_KEK`, which travels in the age-encrypted secrets bundle - so age would only add a
+full re-upload. With a lifecycle rule that expires copies, an expired file is copied again the
+next run, and a file deleted in the application leaves the backup with the rule.
+`restore FILES=1` copies `<remote>/files/` back into the bucket.
+
+**Between the nightly runs.** `<slug>-backup-intraday.timer` runs `backup.sh intraday` every
+hour but the nightly one: the new files, and on even hours a dump of the database to
+`<remote>/intraday/` (no secrets bundle, no tar). Give that prefix a short lifecycle rule
+(three days); `watch.sh` alerts when it has not run for three hours.
+
 ## A project's own services and routes
 
 `docker/project/` is the project's, and no update touches it. Next to every compose file the

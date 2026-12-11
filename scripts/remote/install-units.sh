@@ -113,15 +113,42 @@ Persistent=true
 WantedBy=timers.target
 UNIT
 
+  \$SUDO tee /etc/systemd/system/$SLUG-backup-intraday.service >/dev/null <<UNIT
+[Unit]
+Description=$SLUG intraday backup (new files hourly, database every 2 h)
+After=docker.service
+
+[Service]
+Type=oneshot
+User=$USER_NAME
+WorkingDirectory=$APP_DIR
+ExecStart=/bin/bash $APP_DIR/scripts/remote/backup.sh intraday
+UNIT
+
+  \$SUDO tee /etc/systemd/system/$SLUG-backup-intraday.timer >/dev/null <<UNIT
+[Unit]
+Description=$SLUG intraday backup
+
+[Timer]
+# Every hour but the nightly run's.
+OnCalendar=*-*-* 0..2,4..23:47:00
+RandomizedDelaySec=300
+
+[Install]
+WantedBy=timers.target
+UNIT
+
   \$SUDO systemctl daemon-reload
   \$SUDO systemctl enable --now $SLUG.service >/dev/null 2>&1
   \$SUDO systemctl enable --now $SLUG-backup.timer >/dev/null 2>&1
+  \$SUDO systemctl enable --now $SLUG-backup-intraday.timer >/dev/null 2>&1
 " || { log_warn "could not install systemd units (needs sudo on the server)"; exit 1; }
 
 log_ok "$SLUG.service enabled - the stack returns after a reboot"
 log_ok "$SLUG-watch.timer enabled - every 5 min, alerts to ALERT_WEBHOOK_URL (test: bash scripts/remote/watch.sh --test)"
 if [ "$STAGE" = production ]; then
   log_ok "$SLUG-backup.timer enabled - nightly at 03:17 (+ up to 15 min jitter)"
+  log_ok "$SLUG-backup-intraday.timer enabled - new files hourly, the database every 2 h"
 else
   log_ok "$SLUG-follow.timer enabled - every 2 min, once STAGING_FOLLOW=<branch> is in .env"
 fi
