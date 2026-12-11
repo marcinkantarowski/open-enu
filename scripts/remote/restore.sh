@@ -33,14 +33,15 @@ APP_DIR="$(stage_dir "$SLUG" production)"
 
 REMOTE() { ssh_to "$HOST" "$@"; }
 CO="docker compose --env-file $APP_DIR/.env -f docker/compose.prod.yml"
+RC="bash $APP_DIR/scripts/remote/rclone.sh"
 
 DB_NAME="$(REMOTE "grep '^DB_NAME=' $APP_DIR/.env | cut -d= -f2-")"
 [ -n "$DB_NAME" ] || die "could not read DB_NAME from $HOST:$APP_DIR/.env"
 
 if [ -z "$WHICH" ]; then
-  BACKUP_REMOTE="$(REMOTE "grep '^BACKUP_REMOTE=' $APP_DIR/.env | cut -d= -f2-" || true)"
+  BACKUP_REMOTE="$(REMOTE "$RC --backup-remote" || true)"
   [ -n "$BACKUP_REMOTE" ] || die "no BACKUP_REMOTE set and no file given"
-  WHICH="$(REMOTE "rclone lsf '$BACKUP_REMOTE/' --include '*.dump*' | sort | tail -1")"
+  WHICH="$(REMOTE "$RC lsf '$BACKUP_REMOTE/' --include '*.dump*' | sort | tail -1")"
   [ -n "$WHICH" ] || die "no backups found at $BACKUP_REMOTE"
 fi
 
@@ -70,10 +71,11 @@ REMOTE "cd $APP_DIR && $CO stop api worker-events worker-jobs scheduler" >/dev/n
 log_step "Restoring"
 REMOTE "set -e
   cd $APP_DIR
-  BACKUP_REMOTE=\$(grep '^BACKUP_REMOTE=' .env | cut -d= -f2-)
+  BACKUP_REMOTE=\$($RC --backup-remote)
+  STORAGE_REMOTE=\$($RC --storage-remote)
   KEY=\$(grep '^BACKUP_AGE_KEY_FILE=' .env | cut -d= -f2-)
   mkdir -p /tmp/restore-\$\$ && cd /tmp/restore-\$\$
-  if [ -f '$APP_DIR/backups/$WHICH' ]; then cp '$APP_DIR/backups/$WHICH' .; else rclone copy \"\$BACKUP_REMOTE/$WHICH\" . --quiet; fi
+  if [ -f '$APP_DIR/backups/$WHICH' ]; then cp '$APP_DIR/backups/$WHICH' .; else $RC copy \"\$BACKUP_REMOTE/$WHICH\" . --quiet; fi
   FILE='$WHICH'
   case \"\$FILE\" in
     *.age)
@@ -85,11 +87,14 @@ REMOTE "set -e
   $CO exec -T postgres psql -U \$(grep '^DB_USER=' .env | cut -d= -f2-) -d postgres \
     -c 'DROP DATABASE IF EXISTS $DB_NAME WITH (FORCE);' -c 'CREATE DATABASE $DB_NAME;'
   $CO exec -T postgres pg_restore -U \$(grep '^DB_USER=' .env | cut -d= -f2-) -d $DB_NAME --no-owner --no-privileges < /tmp/restore-\$\$/restored.dump
-  if [ $WITH_FILES -eq 1 ]; then
+  if [ $WITH_FILES -eq 1 ] && [ -n \"\$STORAGE_REMOTE\" ]; then
+    # Files in a bucket: put back what the backup holds; files added since stay.
+    $RC copy \"\$BACKUP_REMOTE/files\" \"\$STORAGE_REMOTE\" --quiet
+  elif [ $WITH_FILES -eq 1 ]; then
     BASE='${WHICH%%.dump*}'
-    FILES=\$(rclone lsf \"\$BACKUP_REMOTE/\" --include \"\$BASE.files.tar*\" | head -1)
+    FILES=\$($RC lsf \"\$BACKUP_REMOTE/\" --include \"\$BASE.files.tar*\" | head -1)
     [ -n \"\$FILES\" ] || { echo \"no files bundle \$BASE.files.tar* at \$BACKUP_REMOTE\" >&2; exit 1; }
-    cd /tmp/restore-\$\$ && rclone copy \"\$BACKUP_REMOTE/\$FILES\" . --quiet
+    cd /tmp/restore-\$\$ && $RC copy \"\$BACKUP_REMOTE/\$FILES\" . --quiet
     case \"\$FILES\" in
       *.age) age --decrypt -i \"\$KEY\" -o files.tar \"\$FILES\" ;;
       *) mv \"\$FILES\" files.tar ;;

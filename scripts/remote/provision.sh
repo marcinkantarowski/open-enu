@@ -319,7 +319,7 @@ log_ok "deep health check green from outside"
 "$HERE/install-units.sh" "$HOST" "$STACK" "$APP_DIR" "$STAGE" || log_warn "systemd units not installed - the stack will not return after a reboot"
 
 # ── 12. the backup gate - production only ───────────────────────────────────
-BACKUP_REMOTE="$(REMOTE "grep '^BACKUP_REMOTE=' $APP_DIR/.env 2>/dev/null | cut -d= -f2-" || true)"
+BACKUP_REMOTE="$(REMOTE "bash $APP_DIR/scripts/remote/rclone.sh --backup-remote" 2>/dev/null || true)"
 AGE_PUB="$(REMOTE "grep '^BACKUP_AGE_PUBKEY=' $APP_DIR/.env 2>/dev/null | cut -d= -f2-" || true)"
 
 echo
@@ -334,7 +334,7 @@ if [ -z "$BACKUP_REMOTE" ]; then
     log_fail "BACKUP_REMOTE is not set - this is a production server with no off-box backup" \
       "the stack IS running; this command is refusing to call that finished" \
       "set it on the server and re-run:" \
-      "  ssh $HOST 'cd $APP_DIR && nano .env'   # BACKUP_REMOTE=s3:bucket/path" \
+      "  ssh $HOST 'cd $APP_DIR && nano .env'   # BACKUP_S3_* (or BACKUP_REMOTE=remote:path)" \
       "  make buildprod HOST=$HOST DOMAIN=$DOMAIN REPO=$REPO" \
       "a pg_dump on the same disk as the database is a hope, not a backup"
     exit 1
@@ -354,13 +354,13 @@ elif [ "$STAGE" = production ]; then
   if ! REMOTE "cd $APP_DIR && bash scripts/remote/backup.sh manual" >/dev/null 2>&1; then
     log_fail "the backup did not reach $BACKUP_REMOTE" \
       "see why:  ssh $HOST 'cd $APP_DIR && bash scripts/remote/backup.sh manual'" \
-      "the rclone remote belongs to the deploy user:  ssh $HOST rclone config"
+      "the keys are BACKUP_S3_* in .env (or an rclone remote of the deploy user)"
     exit 1
   fi
-  FOUND="$(REMOTE "rclone lsf '$BACKUP_REMOTE/' --include '*-manual.dump.age' 2>/dev/null | wc -l" || echo 0)"
+  FOUND="$(REMOTE "bash $APP_DIR/scripts/remote/rclone.sh lsf '$BACKUP_REMOTE/' --include '*-manual.dump.age' 2>/dev/null | wc -l" || echo 0)"
   if [ "${FOUND:-0}" -eq 0 ]; then
     log_fail "the backup reported success but nothing is listed at $BACKUP_REMOTE" \
-      "look by hand:  ssh $HOST \"rclone lsf '$BACKUP_REMOTE/'\""
+      "look by hand:  ssh $HOST \"bash $APP_DIR/scripts/remote/rclone.sh lsf '$BACKUP_REMOTE/'\""
     exit 1
   fi
   log_ok "an encrypted backup is at $BACKUP_REMOTE"

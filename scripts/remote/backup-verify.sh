@@ -38,11 +38,12 @@ REMOTE() { ssh_to "$HOST" "$@"; }
 log_step "Verifying the latest off-box backup"
 
 # ── 1. the latest remote object ─────────────────────────────────────────────
-BACKUP_REMOTE="$(REMOTE "grep '^BACKUP_REMOTE=' $APP_DIR/.env 2>/dev/null | cut -d= -f2-" || true)"
+RC="bash $APP_DIR/scripts/remote/rclone.sh"
+BACKUP_REMOTE="$(REMOTE "$RC --backup-remote" 2>/dev/null || true)"
 [ -n "$BACKUP_REMOTE" ] || die "BACKUP_REMOTE is not set on $HOST" \
   "there is no off-box backup to verify - set it and let one nightly run complete"
 
-LATEST="$(REMOTE "cd $APP_DIR && rclone lsf '$BACKUP_REMOTE/' --include '*.dump*' 2>/dev/null | sort | tail -1")"
+LATEST="$(REMOTE "$RC lsf '$BACKUP_REMOTE/' --include '*.dump*' 2>/dev/null | sort | tail -1")"
 [ -n "$LATEST" ] || die "no dump found at $BACKUP_REMOTE" \
   "the nightly timer has not produced one yet: ssh $HOST 'systemctl status ${SLUG}-prod-backup.timer'"
 
@@ -53,15 +54,25 @@ log_ok "latest: $LATEST"
 case "$LATEST" in
   *-pre-*) log_skip "a pre-deploy or pre-restore run - its files are in the nightly one" ;;
   *)
-    FILES="$(REMOTE "rclone lsf '$BACKUP_REMOTE/' --format sp --separator ' ' --include '${LATEST%%.dump*}.files.tar*' 2>/dev/null | head -1")"
+    if [ -n "$(REMOTE "$RC --storage-remote" 2>/dev/null)" ]; then
+      # Files in a bucket are copied object for object into <remote>/files/.
+      FILES="$(REMOTE "$RC lsf -R --files-only '$BACKUP_REMOTE/files/' 2>/dev/null | head -1")"
+      [ -n "$FILES" ] || die "nothing at $BACKUP_REMOTE/files/" \
+        "the dump restores rows that point at files that are not backed up" \
+        "see why: ssh $HOST 'cd $APP_DIR && bash scripts/remote/backup.sh manual'"
+      log_ok "files: copied object for object to $BACKUP_REMOTE/files/"
+      FILES=""
+    else
+    FILES="$(REMOTE "$RC lsf '$BACKUP_REMOTE/' --format sp --separator ' ' --include '${LATEST%%.dump*}.files.tar*' 2>/dev/null | head -1")"
     [ -n "$FILES" ] && [ "${FILES%% *}" -gt 0 ] 2>/dev/null || die "no files bundle next to $LATEST" \
       "the dump restores rows that point at contracts and documents that are not backed up" \
       "see why: ssh $HOST 'cd $APP_DIR && bash scripts/remote/backup.sh manual'"
     log_ok "files: ${FILES#* } (${FILES%% *} bytes)"
+    fi
     ;;
 esac
 
-REMOTE "cd $APP_DIR && rclone copy '$BACKUP_REMOTE/$LATEST' /tmp/verify-$$/ --quiet" \
+REMOTE "$RC copy '$BACKUP_REMOTE/$LATEST' /tmp/verify-$$/ --quiet" \
   || die "could not fetch $LATEST from $BACKUP_REMOTE"
 REMOTE "cat /tmp/verify-$$/$LATEST" > "$WORK/dump" || die "could not read the fetched dump"
 REMOTE "rm -rf /tmp/verify-$$" || true

@@ -99,7 +99,10 @@ done < <(find "$ROOT/backend/src/Module" -mindepth 1 -maxdepth 1 -type d 2>/dev/
 # cap means an implementation is growing where a module should be - which is how
 # a framework turns into an application nobody can replace.
 KERNEL_FILE_LOC=260
-KERNEL_TOTAL_LOC=4500
+# 4500 until encrypted file storage (2026-12): encryption at rest is a platform
+# contract like #[Encrypted] columns, and it took ~420 lines the kernel did not
+# have to spare. Raised once, with the reason here, not muted.
+KERNEL_TOTAL_LOC=5000
 
 log_step "Kernel size"
 over=0

@@ -24,7 +24,7 @@ doctrine:
         # its "does my table exist?" check goes through the same filtered
         # introspection, so it concludes the table is missing and tries to create
         # one that is already there.
-        schema_filter: ~^(?!messenger_messages|search_index)~
+        schema_filter: ~^(?!messenger_messages|search_index|kernel_file_key)~
     orm:
         # Entities are proxied with PHP 8.4's native lazy objects - mandatory
         # since DoctrineBundle 3, which removed every generated-proxy option

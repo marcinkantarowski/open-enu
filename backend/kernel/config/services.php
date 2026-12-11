@@ -5,7 +5,7 @@ declare(strict_types=1);
 namespace Symfony\Component\DependencyInjection\Loader\Configurator;
 
 use League\Flysystem\Filesystem as Flysystem;
-use League\Flysystem\Local\LocalFilesystemAdapter;
+use League\Flysystem\FilesystemAdapter;
 use OpenEnu\Kernel\Command\CommandBusInterface;
 use OpenEnu\Kernel\Command\LoggingAuditLogger;
 use OpenEnu\Kernel\Command\MessengerCommandBus;
@@ -67,8 +67,14 @@ use OpenEnu\Kernel\Search\SearchIndexListener;
 use OpenEnu\Kernel\Search\SearchIndexerInterface;
 use OpenEnu\Kernel\Setup\SetupRunner;
 use OpenEnu\Kernel\Setup\TenantSetupInterface;
+use OpenEnu\Kernel\Console\StorageCheckCommand;
+use OpenEnu\Kernel\Console\StorageEncryptCommand;
+use OpenEnu\Kernel\Storage\Crypto\DatabaseFileKeyProvider;
+use OpenEnu\Kernel\Storage\Crypto\FileCipher;
+use OpenEnu\Kernel\Storage\Crypto\FileKeyProviderInterface;
 use OpenEnu\Kernel\Storage\FlysystemStorage;
 use OpenEnu\Kernel\Storage\LocalUrlSigner;
+use OpenEnu\Kernel\Storage\StorageAdapterFactory;
 use OpenEnu\Kernel\Storage\StorageInterface;
 use OpenEnu\Kernel\Storage\UrlSignerInterface;
 
@@ -213,16 +219,37 @@ return static function (ContainerConfigurator $container): void {
     $services->set(Encryptor::class)->public();
 
     // ── storage ─────────────────────────────────────────────────────────────
-    // Local adapter in dev; the S3 adapter arrives with Phase 8 and swaps in
-    // here alone - no module changes, because no module knows which is running.
-    $services->set('open_enu.storage.adapter', LocalFilesystemAdapter::class)
-        ->args([param('open_enu.storage.root')]);
+    // The backend comes from STORAGE_DSN at runtime - the local volume or an S3
+    // bucket - and no module knows which. Either way it holds ciphertext only:
+    // FlysystemStorage encrypts every file with its tenant's key (envelope:
+    // data keys in `kernel_file_key`, sealed by STORAGE_KEK).
+    $services->set('open_enu.storage.adapter', FilesystemAdapter::class)
+        ->factory([StorageAdapterFactory::class, 'create'])
+        ->args([
+            param('open_enu.storage.dsn'),
+            param('open_enu.storage.root'),
+            '%env(default:open_enu.empty:STORAGE_S3_ENDPOINT)%',
+            '%env(default:open_enu.empty:STORAGE_S3_REGION)%',
+            '%env(default:open_enu.empty:STORAGE_S3_ACCESS_KEY)%',
+            '%env(default:open_enu.empty:STORAGE_S3_SECRET_KEY)%',
+        ])
+        ->lazy();
     $services->set('open_enu.storage.filesystem', Flysystem::class)
         ->args([service('open_enu.storage.adapter')]);
     $services->set(LocalUrlSigner::class);
     $services->alias(UrlSignerInterface::class, LocalUrlSigner::class);
+    $services->set(FileCipher::class);
+    $services->set(DatabaseFileKeyProvider::class)
+        ->arg('$masterSecret', '%env(default:open_enu.empty:STORAGE_KEK)%');
+    $services->alias(FileKeyProviderInterface::class, DatabaseFileKeyProvider::class);
     $services->set(FlysystemStorage::class)->args([service('open_enu.storage.filesystem')]);
     $services->alias(StorageInterface::class, FlysystemStorage::class);
+    $services->set(StorageCheckCommand::class)->args(['$dsn' => param('open_enu.storage.dsn')]);
+    $services->set(StorageEncryptCommand::class)->args([
+        '$target' => service('open_enu.storage.filesystem'),
+        '$localRoot' => param('open_enu.storage.root'),
+        '$dsn' => param('open_enu.storage.dsn'),
+    ]);
 
     // ── cache ───────────────────────────────────────────────────────────────
     $services->set(\OpenEnu\Kernel\Cache\TenantCache::class)

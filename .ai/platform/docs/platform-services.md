@@ -13,7 +13,7 @@ working with no call site changing.
 |---|---|---|
 | Change state | `CommandBusInterface` | The only write path. See below |
 | Cache something | `Cache\TenantCache` | Keys prefixed and tagged by tenant |
-| Store a file | `Storage\StorageInterface` | Tenant-scoped keys, expiring URLs |
+| Store a file | `Storage\StorageInterface` | Tenant-scoped keys, expiring URLs; encrypted with the tenant's key, on the volume or in S3 (`STORAGE_DSN`). Never read the backend directly: it holds ciphertext |
 | Encrypt a column | `#[ORM\Column(type: 'encrypted_string')]` | Transparent; needs a `*_hash` sibling to search |
 | Detect concurrent edits | `Contract\VersionedInterface` + `Doctrine\OptimisticLock` | Returns 409 with both versions |
 | Announce something happened | extend `Event\DomainEvent` | Through the outbox |
