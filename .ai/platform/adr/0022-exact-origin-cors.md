@@ -17,7 +17,7 @@ Two facts make the policy load-bearing rather than boilerplate:
 
 The bundle's own recipe ships `origin_regex: true` with a single comma-joined environment
 variable. That combination is wrong twice: the comma-joined string is not a valid pattern,
-and an unescaped `.` in `app.open-enu.local` also matches `appXopen-enu.local`, which
+and an unescaped `.` in `app.open-enu.localhost` also matches `appXopen-enu.localhost`, which
 somebody can register.
 
 ## Decision

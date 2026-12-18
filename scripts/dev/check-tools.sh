@@ -29,7 +29,7 @@ tools_of() {
     if [ "$(tool_field "$row" 2)" = "$1" ]; then echo "$row"; fi
   done < <(host_tools)
 }
-why_of() { local w; w="$(tool_field "$1" 6)"; echo "${w//\$\{DOMAIN\}/${DOMAIN:-open-enu.local}}"; }
+why_of() { local w; w="$(tool_field "$1" 6)"; echo "${w//\$\{DOMAIN\}/${DOMAIN:-open-enu.localhost}}"; }
 
 while IFS= read -r row; do
   require_tool "$(tool_field "$row" 1)" "$(tool_field "$row" 5)" "$(why_of "$row")" || rc=1

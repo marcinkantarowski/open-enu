@@ -112,13 +112,13 @@ make console CMD="app:manager:create ops@example.com"   # the operator console
 ```
 
 ```
-https://open-enu.local             landing
-https://app.open-enu.local         tenant application
-https://manager.open-enu.local     operator console
-https://api.open-enu.local/health  API
-https://api.open-enu.local/.well-known/mercure  realtime hub
-https://traefik.open-enu.local     Traefik dashboard (dev only)
-https://mail.open-enu.local        Mailpit - every outbound mail lands here
+https://open-enu.localhost             landing
+https://app.open-enu.localhost         tenant application
+https://manager.open-enu.localhost     operator console
+https://api.open-enu.localhost/health  API
+https://api.open-enu.localhost/.well-known/mercure  realtime hub
+https://traefik.open-enu.localhost     Traefik dashboard (dev only)
+https://mail.open-enu.localhost        Mailpit - every outbound mail lands here
 ```
 
 ## Starting a project from this

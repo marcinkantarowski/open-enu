@@ -540,6 +540,11 @@ log_step "make platform-update - a project follows the platform it was made from
 # follow - with the project's spelling, without touching the kernel's, and
 # without overwriting what the project changed itself.
 UPD="$(mktemp -d)"
+# No automatic gc in these throwaway repositories, for this script and every git
+# it starts (make platform-update included): a commit of a few thousand loose
+# objects starts `gc --auto` in the background, which packs and deletes them
+# while the next `git clone` is still copying - "unable to read tree".
+export GIT_CONFIG_COUNT=2 GIT_CONFIG_KEY_0=gc.auto GIT_CONFIG_VALUE_0=0 GIT_CONFIG_KEY_1=maintenance.auto GIT_CONFIG_VALUE_1=false
 GT=(git -c user.name=selftest -c user.email=selftest@localhost -c commit.gpgsign=false -c init.defaultBranch=main)
 PLAT_DOMAIN="$(sed -n 's/.*"domain"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' "$ROOT/.project.json" | head -1)"
 

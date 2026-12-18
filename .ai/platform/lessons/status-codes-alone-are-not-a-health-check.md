@@ -9,7 +9,7 @@ phase: 1
 Phase 1's smoke test asserted HTTP status codes for all nine hosts. It went green:
 
 ```
-✓ https://api.open-enu.local/health   200  API health
+✓ https://api.open-enu.localhost/health   200  API health
 ```
 
 The API was not working at all. `vendor/` was an empty named volume, so

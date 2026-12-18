@@ -236,7 +236,7 @@ imports `App\`.
 
 ## 5. Domain topology
 
-One base domain drives everything. `DOMAIN=open-enu.local` in dev, `open-enu.com` in prod.
+One base domain drives everything. `DOMAIN=open-enu.localhost` in dev, `open-enu.com` in prod.
 
 | Host | Serves | dev | staging | prod |
 |---|---|---|---|---|
