@@ -9,8 +9,8 @@
 #  `allow_credentials: true` is what lets the refresh cookie travel at all, and
 #  it is also why the origin list must be EXACT. The browser refuses a wildcard
 #  origin together with credentials, and a regex here would be worse than a
-#  wildcard: a stray unescaped dot turns `app.open-enu.local` into a pattern that
-#  also matches `appXopen-enu.local`, which someone can register.
+#  wildcard: a stray unescaped dot turns `app.open-enu.localhost` into a pattern that
+#  also matches `appXopen-enu.localhost`, which someone can register.
 # =============================================================================
 
 nelmio_cors:

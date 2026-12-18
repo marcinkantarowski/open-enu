@@ -3,6 +3,6 @@
   "initialized": false,
   "slug": "open-enu",
   "name": "OpenEnu",
-  "domain": "open-enu.local",
+  "domain": "open-enu.localhost",
   "db": "open_enu"
 }

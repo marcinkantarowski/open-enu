@@ -29,7 +29,7 @@ SSH := ssh -o ConnectTimeout=15 -o ServerAliveInterval=15 -o ServerAliveCountMax
 export
 
 PROJECT_SLUG ?= open-enu
-DOMAIN       ?= open-enu.local
+DOMAIN       ?= open-enu.localhost
 
 # COMPOSE_FILE comes from .env: the dev file locally, dev + the staging override
 # on a staging server. Never name the files here - see scripts/lib/compose.sh,
@@ -241,7 +241,7 @@ deploy-key: ## Give a stage access to the repo (production read-only, STAGE=stag
 # ═════════════════════════════════════════════════════════════════════════════
 #  A stage's target: HOST/DOMAIN given on the command line, else STAGING_* or
 #  PROD_* from .env. DOMAIN only when it came from the command line - the one
-#  in .env is THIS machine's (open-enu.local), never a server's - and the
+#  in .env is THIS machine's (open-enu.localhost), never a server's - and the
 #  stage's own only with its own host, not with another HOST= named here.
 target_domain = $(if $(filter command line,$(origin DOMAIN)),$(DOMAIN),$(if $(HOST),,$(1)))
 

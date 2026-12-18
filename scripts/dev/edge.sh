@@ -31,6 +31,15 @@
 #  out of Docker and back in through the host, where a firewall can drop it.
 #  The failure looks like a TLS or routing bug, which is the worst kind.
 #
+#  The local domain is ${SLUG}.localhost (RFC 6761): browsers, curl and the
+#  macOS resolver send *.localhost to loopback with no hosts entry. Inside a
+#  container that matters for curl and Chromium: they map every *.localhost to
+#  their own loopback without asking DNS, so they never see the aliases below.
+#  PHP's HttpClient is curl - in dev the kernel's LocalhostResolvingHttpClient
+#  looks those names up through Docker's DNS first; the e2e browser gets a
+#  --host-resolver-rules mapping (e2e/playwright.config.ts). Node (dns.lookup,
+#  fetch) asks Docker's DNS and needs nothing.
+#
 #  See .ai/platform/specs/2026-09-17-open-enu-and-shared-edge.md and
 #  .ai/platform/specs/2026-09-17-staging-and-promotion.md.
 # =============================================================================
@@ -162,7 +171,7 @@ cmd_up() {
     || die "cannot create $EDGE_HOME" "on a server: sudo mkdir -p $EDGE_HOME && sudo chown \$USER $EDGE_HOME"
 
   # Two modes on one Docker host would mean a server edge serving mkcert
-  # certificates, or a laptop requesting Let's Encrypt ones for .local names.
+  # certificates, or a laptop requesting Let's Encrypt ones for .localhost names.
   local marker="$EDGE_HOME/mode"
   if [ -f "$marker" ] && [ "$(cat "$marker")" != "$MODE" ]; then
     die "the edge at $EDGE_HOME runs in $(cat "$marker") mode, and this stack needs $MODE" \

@@ -59,11 +59,11 @@ export default defineNuxtConfig({
   runtimeConfig: {
     public: {
       appName: process.env.NUXT_PUBLIC_APP_NAME || 'OpenEnu',
-      domain: process.env.NUXT_PUBLIC_DOMAIN || 'open-enu.local',
+      domain: process.env.NUXT_PUBLIC_DOMAIN || 'open-enu.localhost',
       // Where "Sign in" and "Get started" go. The site links to the app; it
       // never embeds it.
-      appUrl: process.env.NUXT_PUBLIC_APP_URL || 'https://app.open-enu.local',
-      siteUrl: process.env.NUXT_PUBLIC_SITE_URL || 'https://open-enu.local',
+      appUrl: process.env.NUXT_PUBLIC_APP_URL || 'https://app.open-enu.localhost',
+      siteUrl: process.env.NUXT_PUBLIC_SITE_URL || 'https://open-enu.localhost',
       // May search engines index this deployment? `envgen` says yes for
       // APP_STAGE=production and nowhere else. False by default, so a missing
       // variable hides a site rather than publishing a staging server.

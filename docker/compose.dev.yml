@@ -414,6 +414,9 @@ services:
       E2E_MANAGER_URL: https://manager.${DOMAIN}
       E2E_API_BASE: https://api.${DOMAIN}
       E2E_SITE_URL: https://${DOMAIN}
+      # Chromium sends *.localhost to its own loopback; e2e/playwright.config.ts
+      # maps the stack's hosts to the edge container by this name instead.
+      E2E_EDGE_HOST: enu-edge
       # Mailpit's API on the stack's own network: a test that follows an
       # e-mailed link reads the mail the way a person would, from the inbox.
       E2E_MAIL_URL: http://mailpit:8025

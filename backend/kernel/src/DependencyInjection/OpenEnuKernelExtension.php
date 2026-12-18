@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace OpenEnu\Kernel\DependencyInjection;
 
 use OpenEnu\Kernel\Health\HealthCheckInterface;
+use OpenEnu\Kernel\Dev\LocalhostResolvingHttpClient;
 use OpenEnu\Kernel\Doctrine\ScopeFilter;
 use OpenEnu\Kernel\Doctrine\Type\EncryptedStringType;
 use OpenEnu\Kernel\Doctrine\Type\EncryptedTenantStringType;
@@ -24,11 +25,13 @@ use Symfony\Component\Config\FileLocator;
 use Symfony\Component\Config\Resource\FileResource;
 use Symfony\Component\Config\Resource\GlobResource;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
+use Symfony\Component\DependencyInjection\ContainerInterface;
 use Symfony\Component\DependencyInjection\Argument\BoundArgument;
 use Symfony\Component\DependencyInjection\Definition;
 use Symfony\Component\DependencyInjection\Extension\Extension;
 use Symfony\Component\DependencyInjection\Extension\PrependExtensionInterface;
 use Symfony\Component\DependencyInjection\Loader\PhpFileLoader;
+use Symfony\Component\DependencyInjection\Reference;
 
 /**
  * Turns a directory under src/Module/ into a live module.
@@ -243,6 +246,16 @@ final class OpenEnuKernelExtension extends Extension implements PrependExtension
 
         $loader = new PhpFileLoader($container, new FileLocator(\dirname(__DIR__, 2) . '/config'));
         $loader->load('services.php');
+
+        // The dev domain is <slug>.localhost, and curl sends those names to its
+        // own loopback: without this, the API cannot reach the stack's own
+        // hosts (app:mcp:serve, a webhook to webhook-echo). Never in prod, where
+        // no name ends in .localhost and a tenant's URL is not ours to resolve.
+        if (\in_array($container->getParameter('kernel.environment'), ['dev', 'test'], true)) {
+            $container->register(LocalhostResolvingHttpClient::class, LocalhostResolvingHttpClient::class)
+                ->setDecoratedService('http_client', null, 0, ContainerInterface::IGNORE_ON_INVALID_REFERENCE)
+                ->setArguments([new Reference('.inner')]);
+        }
 
         // Autoconfiguration is GLOBAL; `_instanceof` in services.php is not - it
         // applies only to services defined in that file. Module services are

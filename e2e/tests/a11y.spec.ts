@@ -14,7 +14,7 @@ import { signIn, signInAsOperator } from '../fixtures/session'
  * Each screen is also saved to `.results/screens/`, so a theme change can be
  * looked at, not only tested.
  */
-const managerUrl = process.env.E2E_MANAGER_URL ?? 'https://manager.open-enu.local'
+const managerUrl = process.env.E2E_MANAGER_URL ?? 'https://manager.open-enu.localhost'
 
 async function audit(page: Page, name: string) {
   // Wait for the page's own content, not for the clock.
