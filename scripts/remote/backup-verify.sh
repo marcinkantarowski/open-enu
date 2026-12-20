@@ -122,7 +122,9 @@ TABLES="$(docker exec "$SCRATCH" psql -U verify -d verify -tAc \
   "a real dump of this application has more than ten; this one is truncated or wrong"
 log_ok "$TABLES tables"
 
-for table in tenant "user" doctrine_migration_versions; do
+# Never a bare `user`: to Postgres that is CURRENT_USER, and selecting from it
+# succeeds in a database with no such table.
+for table in tenant identity_user doctrine_migration_versions; do
   docker exec "$SCRATCH" psql -U verify -d verify -tAc "SELECT 1 FROM $table LIMIT 1;" >/dev/null 2>&1 \
     || die "table $table is missing or unreadable in the restored database"
 done

@@ -32,7 +32,8 @@ env_value() { sed -n "s/^$1=//p" .env | head -1; }
 compose_init "$ROOT"
 
 PROJECT="$("${COMPOSE[@]}" config 2>/dev/null | sed -n 's/^name: //p' | head -1)"
-[ -n "$PROJECT" ] || die "compose cannot read its files" "${COMPOSE[*]} config"
+[ -n "$PROJECT" ] || die "compose cannot read its files" \
+  "$("${COMPOSE[@]}" config 2>&1 >/dev/null | grep -v 'level=warning' | tail -2)"
 OLD_VOLUME="${PROJECT}_pgdata"; NEW_VOLUME="${PROJECT}_pgdata18"
 LIVE="$PROJECT-postgres"; NEW="$PROJECT-pg-new"; OLD=""
 DB_USER="$(env_value DB_USER)"; DB_NAME="$(env_value DB_NAME)"
@@ -40,17 +41,44 @@ DB_USER="$(env_value DB_USER)"; DB_NAME="$(env_value DB_NAME)"
 has_volume() { docker volume inspect "$1" >/dev/null 2>&1; }
 has_volume "$OLD_VOLUME" || exit 0
 # The volume the stack's own container is on, running or stopped.
-live_volume="$(docker inspect -f '{{range .Mounts}}{{if eq .Type "volume"}}{{.Name}} {{end}}{{end}}' "$LIVE" 2>/dev/null)"
-if has_volume "$NEW_VOLUME"; then
-  case " $live_volume " in
-    *" $OLD_VOLUME "*)
-      die "$LIVE runs on the old volume, but $NEW_VOLUME exists too" \
-        "a rollback after the move leaves this: the newer rows can be in either one" \
-        "to keep what $LIVE has now: docker volume rm $NEW_VOLUME, then run this again" \
-        "to keep what $NEW_VOLUME has: docker rm -f $LIVE, then run this again" ;;
-  esac
-  exit 0
+live_volume=" $(docker inspect -f '{{range .Mounts}}{{if eq .Type "volume"}}{{.Name}} {{end}}{{end}}' "$LIVE" 2>/dev/null)"
+[[ "$live_volume" == *" $NEW_VOLUME "* ]] && exit 0
+
+# The image first, while everything still runs: a registry that refuses (Docker
+# Hub limits anonymous pulls) must stop this here, with its own words.
+image="$("${COMPOSE[@]}" config --images postgres 2>/dev/null | head -1)"
+[ -n "$image" ] || die "compose names no image for postgres"
+if ! docker image inspect "$image" >/dev/null 2>&1; then
+  pulled="$(docker pull -q "$image" 2>&1)" || die "could not pull $image" "$(tail -1 <<<"$pulled")"
 fi
+
+# This container exists only between the first copied row and the switch, so one
+# left here is a run that was cut off (a reboot, a lost power): its copy is not
+# complete, and nothing has ever been served from it.
+if docker inspect "$NEW" >/dev/null 2>&1; then
+  log_warn "an earlier move was cut off - removing its unfinished copy"
+  docker rm -f "$NEW" >/dev/null && docker volume rm "$NEW_VOLUME" >/dev/null || die "could not remove $NEW and $NEW_VOLUME"
+fi
+
+# What counts is a database in the volume, not the volume: any `compose run`
+# creates all of them, empty - the backup before a release does. And "could not
+# look" is not "empty": that would start the stack on a new database.
+holds_database() {
+  local found
+  has_volume "$1" || return 1
+  found="$(docker run --rm --network none --entrypoint sh -v "$1:/d:ro" "$image" \
+    -c 'find /d -maxdepth 3 -name PG_VERSION | head -1; echo looked')" || die "could not look into $1"
+  [[ "$found" == *looked ]] || die "could not look into $1"
+  [ "$found" != looked ]
+}
+if holds_database "$NEW_VOLUME"; then
+  [[ "$live_volume" == *" $OLD_VOLUME "* ]] || exit 0
+  die "$LIVE runs on the old volume, but $NEW_VOLUME holds a database too" \
+    "a rollback after the move leaves this: the newer rows can be in either one" \
+    "to keep what $LIVE has now: docker volume rm $NEW_VOLUME, then run this again" \
+    "to keep what $NEW_VOLUME has: docker rm -f $LIVE, then run this again"
+fi
+holds_database "$OLD_VOLUME" || { log_skip "$OLD_VOLUME holds no database - nothing to move"; exit 0; }
 [ -n "$DB_USER" ] && [ -n "$DB_NAME" ] || die "DB_USER or DB_NAME is missing in $ROOT/.env"
 
 STOPPED=(); SWITCHED=0; DONE=0; TEMP_OLD="$PROJECT-pg-old"
@@ -81,26 +109,15 @@ ready() {
 }
 q() { docker exec "$1" psql -X -q -v ON_ERROR_STOP=1 -U "$DB_USER" -d "$2" -tAc "$3"; }
 
-# The image first, while everything still runs: a registry that refuses (Docker
-# Hub limits anonymous pulls) must stop this here, with its own words.
-image="$("${COMPOSE[@]}" config --images postgres 2>/dev/null | head -1)"
-[ -n "$image" ] || die "compose names no image for postgres"
-if ! docker image inspect "$image" >/dev/null 2>&1; then
-  pulled="$(docker pull -q "$image" 2>&1)" || die "could not pull $image" "$(tail -1 <<<"$pulled")"
-fi
-
 # ── 1. the old server, running ──────────────────────────────────────────────
 if [ "$(docker inspect -f '{{.State.Running}}' "$LIVE" 2>/dev/null)" = true ]; then
-  case " $live_volume " in
+  case "$live_volume" in
     *" $OLD_VOLUME "*) OLD="$LIVE" ;;
     *) die "$LIVE is running, but not on $OLD_VOLUME" "docker inspect $LIVE" ;;
   esac
 else
-  # Read with the image the stack needs anyway. "Could not look" is not "empty":
-  # taking a failed pull for a volume without a database would start a new one.
-  major="$(docker run --rm --entrypoint sh -v "$OLD_VOLUME:/d:ro" "$image" -c 'cat /d/PG_VERSION 2>/dev/null || echo none')" \
-    || die "could not look into $OLD_VOLUME" "docker pull $image"
-  if [ "$major" = none ]; then log_skip "$OLD_VOLUME holds no database - nothing to move"; DONE=1; exit 0; fi
+  major="$(docker run --rm --network none --entrypoint cat -v "$OLD_VOLUME:/d:ro" "$image" /d/PG_VERSION)" \
+    || die "could not read the version in $OLD_VOLUME"
   docker rm -f "$TEMP_OLD" >/dev/null 2>&1
   # The image it ran on until now is usually still here; pull only without it.
   old_image="pgvector/pgvector:pg$major"
@@ -132,16 +149,33 @@ free="$(docker exec "$NEW" df -Pm /var/lib/postgresql | awk 'NR==2 {print $4}')"
 [ "${free:-0}" -gt $(( ${size:-0} * 2 + 512 )) ] || die "not enough disk: the database is ${size} MB and ${free} MB is free"
 
 # ── 3. nothing writes from here on ──────────────────────────────────────────
-# Every container compose starts after postgres: the API, the workers and
-# whatever the project added.
-while IFS= read -r c; do
-  [ -n "$c" ] && STOPPED+=("$c")
-done < <(docker ps --filter "label=com.docker.compose.project=$PROJECT" \
-  --format '{{.Names}} {{.Label "com.docker.compose.depends_on"}}' | awk '$2 ~ /(^|,)postgres:/ {print $1}')
+# Every service the compose files start after postgres: the API, the workers and
+# whatever the project added. From the files, not from the containers' labels:
+# one recreated with `up --no-deps` carries no depends_on label.
+while IFS= read -r service; do
+  while IFS= read -r c; do
+    [ -n "$c" ] && STOPPED+=("$c")
+  done < <(docker ps --filter "label=com.docker.compose.project=$PROJECT" \
+    --filter "label=com.docker.compose.service=$service" --format '{{.Names}}')
+done < <("${COMPOSE[@]}" config 2>/dev/null | awk '
+  /^[^ ]/          { in_services = ($1 == "services:") }
+  in_services && /^  [^ ]/   { service = $1; sub(/:$/, "", service); depends = 0 }
+  in_services && /^    [^ ]/ { depends = ($1 == "depends_on:") }
+  in_services && depends && /^      postgres:/ { print service }')
 if [ "${#STOPPED[@]}" -gt 0 ]; then
   docker stop -t 30 "${STOPPED[@]}" >/dev/null || die "could not stop: ${STOPPED[*]}"
   log_ok "stopped ${STOPPED[*]}"
 fi
+# Whoever is still connected over the network could write during the copy, and
+# that row would be in the old database only.
+connected="SELECT DISTINCT usename || ' from ' || host(client_addr) || coalesce(' (' || nullif(application_name, '') || ')', '')
+  FROM pg_stat_activity WHERE backend_type = 'client backend' AND client_addr IS NOT NULL"
+for _ in 1 2 3 4 5; do
+  others="$(q "$OLD" postgres "$connected")" || die "cannot list the connections to the old database"
+  [ -z "$others" ] && break
+  sleep 1
+done
+[ -z "$others" ] || die "something is still connected to the old database:" "$others" "close it (a GUI client, a tunnel, a container) and run this again"
 
 # ── 4. copy ─────────────────────────────────────────────────────────────────
 q "$NEW" postgres "DROP DATABASE IF EXISTS \"$DB_NAME\"" && q "$NEW" postgres "CREATE DATABASE \"$DB_NAME\"" \
