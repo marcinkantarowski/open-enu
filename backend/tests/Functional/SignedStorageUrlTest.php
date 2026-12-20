@@ -67,9 +67,9 @@ final class SignedStorageUrlTest extends ApiTestCase
 
         $this->client->request('GET', '/storage/../../../etc/passwd');
 
-        // Refused before the backend is ever asked: an unsigned request is
-        // rejected on the signature, so `../` never reaches a path.
-        self::assertResponseStatusCodeSame(403);
+        // Refused before the signature is ever checked: Symfony's router
+        // matches no path with a `..` segment, so it never reaches storage.
+        self::assertResponseStatusCodeSame(404);
         // And nothing was served as a file, which is the part that would matter
         // if the signature check were ever moved or removed.
         self::assertFalse($this->client->getResponse()->headers->has('Content-Disposition'));

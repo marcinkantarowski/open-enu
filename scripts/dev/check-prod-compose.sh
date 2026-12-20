@@ -79,6 +79,19 @@ else
   log_ok "the Symfony cache lives and dies with its image"
 fi
 
+# ── 1c. the landing can write its content database ──────────────────────────
+# @nuxt/content builds it when the server starts, as the `node` user. With no
+# directory of its own the server runs, the home page answers 200 - and every
+# page from content/ is a 404 (found on staging, 2026-12-20).
+NODE_DOCKERFILE="$ROOT/docker/node/Dockerfile"
+content_db="$(sed -nE 's/^(ENV)?[[:space:]]+NUXT_CONTENT_DATABASE_FILENAME=([^[:space:]]+).*/\2/p' "$NODE_DOCKERFILE")"
+if [ -z "$content_db" ] || ! grep -qF "chown node:node ${content_db%/*} " "$NODE_DOCKERFILE"; then
+  bad "the landing has nowhere to write its content database" \
+      "set NUXT_CONTENT_DATABASE_FILENAME in docker/node/Dockerfile, in a directory chowned to node"
+else
+  log_ok "the landing can write its content database"
+fi
+
 # ── 2. no published database or cache port ──────────────────────────────────
 published_ports() { # <service> -> prints its published ports, if any
   SERVICE="$1" python3 -c '
