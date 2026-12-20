@@ -45,6 +45,9 @@ services:
       - ./docker/postgres/init:/docker-entrypoint-initdb.d:ro
     ports: ["${DB_PORT:-5432}:5432"]     # exposed in dev for TablePlus/psql; never in prod
     networks: [net]
+    # Docker's 64m default /dev/shm is less than one parallel query or index
+    # build shares, and Postgres fails it: "could not resize shared memory".
+    shm_size: 256m
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U ${DB_USER} -d ${DB_NAME}"]
       interval: 5s

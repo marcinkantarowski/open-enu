@@ -52,6 +52,9 @@ services:
     # No `ports:`. In dev the port is published for TablePlus; here the only way
     # in is `make tunnel`, which forwards it over SSH for one session.
     networks: [net]
+    # Docker's 64m default /dev/shm is less than one parallel query or index
+    # build shares, and Postgres fails it: "could not resize shared memory".
+    shm_size: 256m
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U ${DB_USER} -d ${DB_NAME}"]
       interval: 10s
