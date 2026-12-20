@@ -46,14 +46,14 @@ T0="$(date +%s)"
 docker volume create "$VOL" >/dev/null || fail "cannot create a volume"
 docker run --rm -v "$VOL:/d" "$IMAGE" sh -c 'chown postgres:postgres /d && chmod 700 /d' || fail "cannot prepare the volume"
 PGPASSWORD="$(env_value REPLICATION_PASSWORD)"; export PGPASSWORD
-docker run --rm --network host --user postgres -e PGPASSWORD -v "$VOL:/var/lib/postgresql/data" "$IMAGE" \
-  pg_basebackup -h 127.0.0.1 -p 5432 -U replicator -D /var/lib/postgresql/data -R -X stream -c fast >/dev/null 2>&1 \
+docker run --rm --network host --user postgres -e PGPASSWORD -v "$VOL:/var/lib/postgresql" "$IMAGE" \
+  sh -c 'pg_basebackup -h 127.0.0.1 -p 5432 -U replicator -D "$PGDATA" -R -X stream -c fast' >/dev/null 2>&1 \
   || fail "base backup of the live standby failed"
 unset PGPASSWORD
 log_ok "copied the standby ($(( $(date +%s) - T0 ))s)"
 
 # ── 2. it starts as a standby ───────────────────────────────────────────────
-docker run -d --name "$NAME" --network none -v "$VOL:/var/lib/postgresql/data" "$IMAGE" \
+docker run -d --name "$NAME" --network none -v "$VOL:/var/lib/postgresql" "$IMAGE" \
   postgres -c listen_addresses='' >/dev/null || fail "the copy did not start"
 timeout 120 bash -c "until docker exec '$NAME' pg_isready -q -U '$DB_USER'; do sleep 2; done" || fail "the copy did not accept connections in 120s"
 [ "$(q "$NAME" 'SELECT pg_is_in_recovery()')" = t ] || fail "the copy did not start in recovery"

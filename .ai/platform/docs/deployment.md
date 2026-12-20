@@ -129,6 +129,25 @@ the ones it steps over. When the schema is what broke, the way back is the pre-d
 staging; `make deploystaging` / `make promote` move it forward again.
 `scripts/remote/rollback.sh`.
 
+## A new PostgreSQL major
+
+A major cannot read the previous one's files, so each has a volume of its own
+(`<stack>_pgdata` for 16, `<stack>_pgdata18` for 18). `make up` and every release run
+`scripts/dev/pg-upgrade.sh` first. On a stack still on the old volume it stops what uses the
+database, starts the new server beside the old one, copies the application's database with a
+dump and restore, compares every table's row count, the sequences and the indexes, and only
+then switches. Otherwise it does nothing.
+
+- **Plan for downtime**: under a minute for a database of 30 MB, longer for a large one.
+- **If it fails** before the switch, the copy is removed and the stack goes on as it was.
+- **The old volume is kept.** Remove it by hand once you are sure.
+- **`make rollback` to a release from before the move** returns to the old volume, so what
+  was written since is not visible; the script says so.
+- **A streaming replica** cannot follow across majors: run `make replica` again afterwards.
+
+The image tag names its Debian (`pg18-trixie`), and `prod-check` holds that: another glibc
+sorts text differently, which breaks the text indexes already on the volume.
+
 ## Alerts
 
 `ALERT_WEBHOOK_URL` in a server's `.env` (a Slack incoming webhook, or anything that takes

@@ -168,6 +168,18 @@ for service in postgres redis mercure; do
 done
 [ "$drift" -eq 0 ] && log_ok "postgres, redis and mercure run the same image in dev and production"
 
+# ── 3c. the Postgres tag names its Debian ───────────────────────────────────
+# A plain pg16 or pg18 moved from Debian 12 to 13 under the same name
+# (2026-12-08). Another glibc sorts text differently, so the indexes already on
+# the volume silently return wrong rows after the next pull.
+pg_image="$(sed -n "/^  postgres:/,/^  [a-z]/s/^    image: //p" "$FILE" | head -1)"
+if grep -qE -- '-(bookworm|trixie|forky)$' <<<"$pg_image"; then
+  log_ok "postgres names its Debian ($pg_image)"
+else
+  bad "the postgres image does not name its Debian: ${pg_image:-nothing}" \
+      "pin it, e.g. pgvector/pgvector:pg18-trixie - a plain tag changes glibc, and with it the sort order of every text index"
+fi
+
 # ── 4. everything public terminates TLS with a real resolver ────────────────
 # Routers are DISCOVERED, not listed. They are named <slug>-<service>, and a
 # fixed list of names meets none of them - the check would skip every router

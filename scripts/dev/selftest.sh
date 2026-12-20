@@ -439,6 +439,10 @@ fails_when "prod-check catches a production cache kept on a volume" \
   "$WORK/scripts/dev/check-prod-compose.sh" \
   "sed_inplace 's|      - storage:/app/var/storage|      - cache:/app/var|' '$WORK/docker/compose.prod.yml' && printf '  cache:\\n' >> '$WORK/docker/compose.prod.yml'"
 
+fails_when "prod-check catches a Postgres tag that does not name its Debian" \
+  "$WORK/scripts/dev/check-prod-compose.sh" \
+  "sed_inplace -E 's|(image: pgvector/pgvector:pg[0-9]+)-[a-z]+|\\1|' '$WORK/docker/compose.prod.yml' '$WORK/docker/compose.dev.yml'"
+
 fails_when "prod-check catches Redis on another version in dev than in production" \
   "$WORK/scripts/dev/check-prod-compose.sh" \
   "sed_inplace -E 's|image: redis:[^[:space:]]+|image: redis:8.0-alpine|' '$WORK/docker/compose.dev.yml'"

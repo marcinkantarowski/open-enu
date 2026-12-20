@@ -130,11 +130,11 @@ services:
     network_mode: host
     environment: { POSTGRES_USER: $db_user, POSTGRES_DB: $db_name }
     command: ["postgres", "-c", "listen_addresses=127.0.0.1", "-c", "port=5432", "-c", "hot_standby=on"]
-    volumes: ["pgdata:/var/lib/postgresql/data"]
+    volumes: ["pgdata:/var/lib/postgresql"]
     stop_grace_period: 1m
     logging: { driver: json-file, options: { max-size: 10m, max-file: "3" } }
 volumes:
-  pgdata: { name: $RSTACK-pgdata, external: true }
+  pgdata: { name: $RSTACK-pgdata18, external: true }
 YAML
   log_ok "$RDIR on $replica"
 
@@ -161,17 +161,17 @@ UNIT
   log_ok "tunnel up - $replica:15432 is production's postgres"
 
   # ── 5. the first copy, once ───────────────────────────────────────────────
-  R "docker volume inspect $RSTACK-pgdata >/dev/null 2>&1 || docker volume create $RSTACK-pgdata >/dev/null"
-  if R "docker run --rm -v $RSTACK-pgdata:/d $image test -f /d/PG_VERSION"; then
+  R "docker volume inspect $RSTACK-pgdata18 >/dev/null 2>&1 || docker volume create $RSTACK-pgdata18 >/dev/null"
+  if R "docker run --rm -v $RSTACK-pgdata18:/var/lib/postgresql $image sh -c 'test -f \"\$PGDATA/PG_VERSION\"'"; then
     log_skip "the replica already has a data directory - not copying again"
   else
     log_info "base backup from production (the whole database, through the tunnel)"
-    R "cd $RDIR && docker run --rm -v $RSTACK-pgdata:/d $image sh -c 'chown postgres:postgres /d && chmod 700 /d' \
+    R "cd $RDIR && docker run --rm -v $RSTACK-pgdata18:/d $image sh -c 'chown postgres:postgres /d && chmod 700 /d' \
        && export PGPASSWORD=\$(sed -n 's/^REPLICATION_PASSWORD=//p' .env) \
        && docker run --rm --network host --user postgres -e PGPASSWORD \
-            -v $RSTACK-pgdata:/var/lib/postgresql/data $image \
-            pg_basebackup -h 127.0.0.1 -p 15432 -U replicator -D /var/lib/postgresql/data -R -S replica -X stream -c fast" \
-      || die "the base backup failed" "an empty or half-written volume: docker volume rm $RSTACK-pgdata on $replica, then setup again"
+            -v $RSTACK-pgdata18:/var/lib/postgresql $image \
+            sh -c 'pg_basebackup -h 127.0.0.1 -p 15432 -U replicator -D \"\$PGDATA\" -R -S replica -X stream -c fast'" \
+      || die "the base backup failed" "an empty or half-written volume: docker volume rm $RSTACK-pgdata18 on $replica, then setup again"
     log_ok "base backup taken"
   fi
   R "cd $RDIR && docker compose up -d >/dev/null 2>&1" || die "the standby did not start" "on $replica: docker logs $RSTACK-postgres"

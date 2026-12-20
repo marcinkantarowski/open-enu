@@ -50,6 +50,13 @@ main() {
     log_info "if the schema itself is the problem: make restore HOST=… FILE=<the pre-deploy dump in $ROOT/backups>"
   fi
 
+  # Each PostgreSQL major has a volume of its own (scripts/dev/pg-upgrade.sh).
+  # Going back over the move goes back to the old volume, with the old rows.
+  if git grep -q 'pgdata18:/' "$now" -- docker/compose.prod.yml && ! git grep -q 'pgdata18:/' "$target" -- docker/compose.prod.yml; then
+    log_warn "$(git rev-parse --short "$target") runs the older PostgreSQL: the database goes back to the day it was moved"
+    log_info "everything written since then stays in the new volume and is NOT visible after this rollback"
+  fi
+
   if [ -n "$(git status --porcelain --untracked-files=no)" ]; then
     die "the checkout has uncommitted changes - refusing to roll back over them"
   fi

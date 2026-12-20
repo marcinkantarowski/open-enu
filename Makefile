@@ -171,6 +171,7 @@ ports: ## Check that no other project or process holds a host port this stack pu
 
 .PHONY: up
 up: ports edge ## Build images if needed and start every container
+	@$(DEV)/pg-upgrade.sh
 	@$(COMPOSE) up -d --build --remove-orphans
 	@$(DEV)/edge.sh attach
 
