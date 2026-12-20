@@ -10,7 +10,8 @@
 #  runs, and a script that `git checkout`s a new version of itself executes a
 #  mix of both.
 #
-#    production   build → back up → migrate → edge → up → warm up → health
+#    production   build → back up → (new PostgreSQL major: move the data) →
+#                 migrate → edge → up → warm up → health
 #                 Nothing running is touched until the build and the migration
 #                 have both succeeded.
 #    staging      STAGING_MODE=images: production's path from the build to
@@ -129,6 +130,9 @@ release_images() {
   else
     log_step "Migrate (staging data is disposable - no dump)"
   fi
+  # A no-op unless the compose file names a newer PostgreSQL major than the
+  # volume holds. Before the migrations, which would start an empty database.
+  bash scripts/dev/pg-upgrade.sh || fail "the database was not moved to the new PostgreSQL"
   "${COMPOSE[@]}" run --rm -T api php bin/console doctrine:migrations:migrate --no-interaction --allow-no-migration >/dev/null \
     || fail "migrations failed - the application containers were not restarted (a database or Redis whose image or settings changed was)" \
             "$([ "$STAGE" = production ] && echo "the pre-deploy dump is in $ROOT/backups" || echo "inspect: ${COMPOSE[*]} run --rm api php bin/console doctrine:migrations:status")"

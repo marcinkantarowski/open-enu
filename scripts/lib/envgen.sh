@@ -161,7 +161,7 @@ APP_DEBUG=${APP_DEBUG}
 APP_STAGE=${APP_STAGE}
 APP_SECRET=${APP_SECRET}
 
-DATABASE_URL="postgresql://${DB_USER}:${DB_PASSWORD}@postgres:5432/${DB_NAME}?serverVersion=16&charset=utf8"
+DATABASE_URL="postgresql://${DB_USER}:${DB_PASSWORD}@postgres:5432/${DB_NAME}?serverVersion=18&charset=utf8"
 REDIS_URL="redis://:${REDIS_PASSWORD}@redis:6379"
 
 # Domain events ride the Doctrine transport so they commit in the same
@@ -222,7 +222,7 @@ EOF
   cat > "$ROOT/backend/.env.test.local" <<EOF
 $banner
 
-DATABASE_URL="postgresql://${DB_USER}:${DB_PASSWORD}@postgres:5432/${DB_NAME}?serverVersion=16&charset=utf8"
+DATABASE_URL="postgresql://${DB_USER}:${DB_PASSWORD}@postgres:5432/${DB_NAME}?serverVersion=18&charset=utf8"
 REDIS_URL="redis://:${REDIS_PASSWORD}@redis:6379"
 # The internal hub: /health/deep is tested against the real one, as it is
 # against the real Postgres and Redis.

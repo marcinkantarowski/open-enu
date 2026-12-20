@@ -33,7 +33,10 @@ x-logging: &logging
 services:
 
   postgres:
-    image: pgvector/pgvector:pg16
+    # The Debian is part of the tag. A plain pg18 moves to the next Debian on
+    # some later pull, and its glibc sorts text differently from the indexes
+    # already on the volume.
+    image: pgvector/pgvector:pg18-trixie
     container_name: ${STACK:-open-enu}-postgres
     <<: [*restart, *logging]
     environment:
@@ -41,7 +44,10 @@ services:
       POSTGRES_USER: ${DB_USER}
       POSTGRES_PASSWORD: ${DB_PASSWORD}
     volumes:
-      - pgdata:/var/lib/postgresql/data
+      # 18 keeps its data in /var/lib/postgresql/18/docker, so the volume is the
+      # parent. A volume of its own, not 16's: scripts/dev/pg-upgrade.sh copies
+      # the data over and leaves the old one as the way back.
+      - pgdata18:/var/lib/postgresql
       - ./docker/postgres/init:/docker-entrypoint-initdb.d:ro
     # No `ports:`. In dev the port is published for TablePlus; here the only way
     # in is `make tunnel`, which forwards it over SSH for one session.
@@ -268,6 +274,6 @@ networks:
     name: ${STACK:-open-enu}-net
 
 volumes:
-  pgdata:
+  pgdata18:
   redisdata:
   storage:
