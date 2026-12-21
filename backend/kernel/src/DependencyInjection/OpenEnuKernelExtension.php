@@ -120,7 +120,6 @@ final class OpenEnuKernelExtension extends Extension implements PrependExtension
                     'is_bundle' => false,
                     'dir' => $module->dir('Entity'),
                     'prefix' => $module->namespace() . 'Entity',
-                    'alias' => $module->name,
                 ];
             }
 
