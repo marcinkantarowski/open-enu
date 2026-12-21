@@ -31,6 +31,9 @@ doctrine:
         # (auto_generate_proxy_classes, proxy_dir, enable_lazy_ghost_objects)
         # and report_fields_where_declared, a no-op on ORM 3.
         validate_xml_mapping: true
+        # Schema comparison (migrations:diff, schema:validate) through DBAL's
+        # schema editor API - the old path is deprecated in ORM 3.8 and gone in 4.0.
+        use_schema_editor_api: true
         naming_strategy: doctrine.orm.naming_strategy.underscore_number_aware
         identity_generation_preferences:
             Doctrine\DBAL\Platforms\PostgreSQLPlatform: identity
