@@ -167,6 +167,11 @@ return static function (ContainerConfigurator $container): void {
     $services->set(RealtimeTokenController::class)
         ->arg('$mercureSecret', env('MERCURE_JWT_SECRET'))
         ->arg('$secureCookies', param('open_enu.secure_cookies'))
+        // Issuer and audience of the subscriber token (Mercure 1.0): the hub
+        // trusts this API (MERCURE_TRUSTED_ISSUERS) and names itself
+        // (resource_identifier) - a token for another stack's hub is refused.
+        ->arg('$apiUrl', param('open_enu.api_url'))
+        ->arg('$hubUrl', env('MERCURE_PUBLIC_URL'))
         ->tag('controller.service_arguments');
 
     // ── tenancy ─────────────────────────────────────────────────────────────

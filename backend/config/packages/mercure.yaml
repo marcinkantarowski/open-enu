@@ -7,6 +7,15 @@ mercure:
             # Traefik for no reason.
             url: '%env(MERCURE_URL)%'
             public_url: '%env(MERCURE_PUBLIC_URL)%'
+            # Mercure protocol 1.0 (hub 1.1): publisher tokens are access tokens
+            # (`at+jwt`) issued by the API for this hub. The subscriber token is
+            # issued by RealtimeTokenController. See
+            # .ai/platform/specs/2026-12-21-mercure-protocol-1.md.
+            protocol_version: '1.0'
             jwt:
                 secret: '%env(MERCURE_JWT_SECRET)%'
                 publish: ['*']
+                claims:
+                    iss: '%env(DEFAULT_URI)%'
+                    sub: 'open-enu-backend'
+                    client_id: 'open-enu-backend'
