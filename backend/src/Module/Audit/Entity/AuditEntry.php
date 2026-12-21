@@ -60,15 +60,15 @@ class AuditEntry
     private ?string $failureReason;
 
     /** @var array<string, mixed>|null */
-    #[ORM\Column(type: Types::JSON, nullable: true, options: ['jsonb' => true])]
+    #[ORM\Column(type: Types::JSONB, nullable: true)]
     private ?array $before;
 
     /** @var array<string, mixed>|null */
-    #[ORM\Column(type: Types::JSON, nullable: true, options: ['jsonb' => true])]
+    #[ORM\Column(type: Types::JSONB, nullable: true)]
     private ?array $after;
 
     /** @var array<string, mixed> */
-    #[ORM\Column(type: Types::JSON, options: ['jsonb' => true])]
+    #[ORM\Column(type: Types::JSONB)]
     private array $context;
 
     #[ORM\Column(name: 'recorded_at', type: Types::DATETIME_IMMUTABLE)]

@@ -58,7 +58,7 @@ class ApiKey implements TenantScopedInterface
      *
      * @var list<string>
      */
-    #[ORM\Column(type: Types::JSON, options: ['jsonb' => true])]
+    #[ORM\Column(type: Types::JSONB)]
     private array $permissions = [];
 
     #[ORM\Column(type: Types::BOOLEAN)]

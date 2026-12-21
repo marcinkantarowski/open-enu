@@ -71,7 +71,7 @@ class Membership implements VersionedInterface
      *
      * @var list<string>|null
      */
-    #[ORM\Column(type: Types::JSON, nullable: true, options: ['jsonb' => true])]
+    #[ORM\Column(type: Types::JSONB, nullable: true)]
     private ?array $unitIds = null;
 
     public function __construct(User $user, string $tenantId, string $role = self::ROLE_MEMBER)
