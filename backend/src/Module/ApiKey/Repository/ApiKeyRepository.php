@@ -60,7 +60,7 @@ final class ApiKeyRepository extends ServiceEntityRepository
     public function forCurrentTenant(): array
     {
         return $this->createQueryBuilder('k')
-            ->orderBy('k.createdAt', 'DESC')
+            ->orderBy('k.createdAt', \SortDirection::Descending)
             ->getQuery()
             ->getResult();
     }

@@ -25,7 +25,7 @@ class WebhookEndpointRepository extends ServiceEntityRepository
     /** @return list<WebhookEndpoint> */
     public function all(): array
     {
-        return $this->createQueryBuilder('e')->orderBy('e.createdAt', 'DESC')->getQuery()->getResult();
+        return $this->createQueryBuilder('e')->orderBy('e.createdAt', \SortDirection::Descending)->getQuery()->getResult();
     }
 
     /**

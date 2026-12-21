@@ -24,6 +24,6 @@ final class SettingRepository extends ServiceEntityRepository
     /** @return list<Setting> */
     public function all(): array
     {
-        return $this->createQueryBuilder('s')->orderBy('s.identifier', 'ASC')->getQuery()->getResult();
+        return $this->createQueryBuilder('s')->orderBy('s.identifier', \SortDirection::Ascending)->getQuery()->getResult();
     }
 }

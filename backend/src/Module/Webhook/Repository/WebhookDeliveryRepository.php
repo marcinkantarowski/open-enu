@@ -25,7 +25,7 @@ class WebhookDeliveryRepository extends ServiceEntityRepository
     /** @return list<WebhookDelivery> */
     public function recent(?string $endpointId = null, int $limit = 50): array
     {
-        $qb = $this->createQueryBuilder('d')->orderBy('d.createdAt', 'DESC')->setMaxResults($limit);
+        $qb = $this->createQueryBuilder('d')->orderBy('d.createdAt', \SortDirection::Descending)->setMaxResults($limit);
 
         if ($endpointId !== null && Uuid::isValid($endpointId)) {
             $qb->andWhere('d.endpointId = :endpoint')->setParameter('endpoint', Uuid::fromString($endpointId));

@@ -31,6 +31,6 @@ final class PlatformManagerRepository extends ServiceEntityRepository
     /** @return list<PlatformManager> */
     public function all(): array
     {
-        return $this->createQueryBuilder('m')->orderBy('m.createdAt', 'ASC')->getQuery()->getResult();
+        return $this->createQueryBuilder('m')->orderBy('m.createdAt', \SortDirection::Ascending)->getQuery()->getResult();
     }
 }

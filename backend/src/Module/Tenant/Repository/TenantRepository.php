@@ -47,7 +47,7 @@ final class TenantRepository extends ServiceEntityRepository
     public function page(int $offset, int $limit): array
     {
         return $this->createQueryBuilder('t')
-            ->orderBy('t.createdAt', 'DESC')
+            ->orderBy('t.createdAt', \SortDirection::Descending)
             ->setFirstResult($offset)
             ->setMaxResults($limit)
             ->getQuery()

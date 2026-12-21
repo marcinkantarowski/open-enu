@@ -33,7 +33,7 @@ class UnitRepository extends ServiceEntityRepository
      */
     public function tree(): array
     {
-        return $this->createQueryBuilder('u')->orderBy('u.path', 'ASC')->getQuery()->getResult();
+        return $this->createQueryBuilder('u')->orderBy('u.path', \SortDirection::Ascending)->getQuery()->getResult();
     }
 
     /**
