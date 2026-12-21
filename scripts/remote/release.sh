@@ -115,6 +115,17 @@ release_images() {
   # releases never reach it (every other EnuSoft host sat on a July PHP on
   # the day of the 2026-10-21 critical release).
   "${COMPOSE[@]}" build --pull --quiet || fail "build failed - the running stack is untouched"
+  # The hub's image is fetched here, not by `up`: a registry hiccup at `up`
+  # would strike after the migrations, with half the stack recreated. Its
+  # protocol moves with the API's (the API signs tokens only a hub of the same
+  # line accepts), so a release without it must not start.
+  local attempt
+  for attempt in 1 2 3; do
+    "${COMPOSE[@]}" pull --quiet mercure && break
+    [ "$attempt" = 3 ] && fail "could not pull the Mercure hub image - the running stack is untouched"
+    log_warn "pulling the Mercure hub image failed (attempt $attempt/3), retrying"
+    sleep 10
+  done
 
   if [ "$STAGE" = production ]; then
     log_step "Backup, then migrate"

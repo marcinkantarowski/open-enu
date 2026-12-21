@@ -38,13 +38,14 @@ export function useMercure() {
 
     connecting ??= (async () => {
       try {
-        // Sets the httpOnly `mercureAuthorization` cookie, scoped to this
-        // tenant's topics only - a subscriber token for `*` would receive every
-        // tenant's updates.
+        // Sets the httpOnly subscriber cookie (`__Secure-mercure_access_token`),
+        // scoped to this tenant's topics only - a subscriber token for `*` would
+        // receive every tenant's updates.
         const { topic } = await api.post<{ topic: string }>('/api/realtime/token')
 
         const url = new URL(String(config.public.mercureUrl))
-        url.searchParams.append('topic', topic)
+        // Mercure protocol 1.0: `match`, not `topic`.
+        url.searchParams.append('match', topic)
 
         source = new EventSource(url.toString(), { withCredentials: true })
 

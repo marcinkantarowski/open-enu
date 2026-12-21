@@ -81,19 +81,29 @@ services:
       retries: 10
 
   mercure:
-    image: dunglas/mercure:v0.24
+    # 1.x speaks Mercure protocol 1.0 (spec 2026-12-21-mercure-protocol-1).
+    image: dunglas/mercure:v1.1
     container_name: ${STACK:-open-enu}-mercure
     <<: [*restart, *logging]
     environment:
       SERVER_NAME: ":80"
       MERCURE_PUBLISHER_JWT_KEY: ${MERCURE_JWT_SECRET}
       MERCURE_SUBSCRIBER_JWT_KEY: ${MERCURE_JWT_SECRET}
+      # Only tokens issued by this stack's API are accepted (protocol 1.0 `iss`).
+      MERCURE_TRUSTED_ISSUERS: https://api.${DOMAIN}
       # cors_origins, not a wildcard: the subscriber token is a cookie, and a
       # wildcard origin with credentials is refused by browsers anyway.
       # No `anonymous` line at all: it is a flag, not a setting, so `anonymous 0`
       # switched anonymous subscribers ON. Every update is private and reaches
       # only a subscriber whose token names the topic; nobody else may connect.
+      # resource_identifier: the `aud` a token must name - one for another
+      # stack's hub is refused even when signed with the same key.
+      # protocol_version_compatibility 8: also accepts 0.x subscribers (`topic=`,
+      # the mercureAuthorization cookie) during the transition; remove a week
+      # after every stack runs protocol 1.0.
       MERCURE_EXTRA_DIRECTIVES: |
+        resource_identifier https://api.${DOMAIN}/.well-known/mercure
+        protocol_version_compatibility 8
         cors_origins https://app.${DOMAIN} https://manager.${DOMAIN}
     networks: [net]
     labels:
