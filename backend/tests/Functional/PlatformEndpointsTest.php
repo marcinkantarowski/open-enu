@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Tests\Functional;
 
 use App\Tests\Support\ApiTestCase;
+use OpenEnu\Kernel\Http\Controller\RealtimeTokenController;
 
 /**
  * The endpoints the KERNEL owns, which belong to no module.
@@ -94,7 +95,7 @@ final class PlatformEndpointsTest extends ApiTestCase
         self::assertSame($_SERVER['MERCURE_PUBLIC_URL'] ?? $_ENV['MERCURE_PUBLIC_URL'], $claims['aud']);
         // The tenant, not the user: an e-mail address must not travel to the hub.
         self::assertSame('tenant:' . $tenantId, $claims['sub']);
-        self::assertSame('open-enu-app', $claims['client_id']);
+        self::assertSame(RealtimeTokenController::CLIENT_ID, $claims['client_id']);
         self::assertGreaterThan(time(), $claims['exp']);
 
         $this->assertHubCookie($cookie);
