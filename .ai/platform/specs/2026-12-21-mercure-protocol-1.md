@@ -40,3 +40,4 @@ and the subscriber cookie is called `__Secure-mercure_access_token`.
 ## Changelog
 
 - 2026-12-21: written; protocol 1.0 with 0.x compatibility.
+- 2026-12-21: `client_id` is the controller's `CLIENT_ID` constant, and the test reads it from there - `make init` renames the test but never the kernel, so a project's copy of the test expected its own name.

@@ -38,6 +38,8 @@ final readonly class RealtimeTokenController
 {
     public const COOKIE = '__Secure-mercure_access_token';
     public const LEGACY_COOKIE = 'mercureAuthorization';
+    /** The kernel's name, not the project's: `make init` never renames the kernel. */
+    public const CLIENT_ID = 'open-enu-app';
 
     public function __construct(
         private ScopeContext $scope,
@@ -77,7 +79,7 @@ final readonly class RealtimeTokenController
                 // The grant is the tenant's. No user identifier - it could be an
                 // e-mail address - travels to the hub.
                 'sub' => 'tenant:' . $tenantId,
-                'client_id' => 'open-enu-app',
+                'client_id' => self::CLIENT_ID,
                 'exp' => $expires,
             ],
         );
