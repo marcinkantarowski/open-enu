@@ -40,7 +40,7 @@ class ProjectRepository extends ServiceEntityRepository
     public function page(int $offset, int $limit): array
     {
         return $this->createQueryBuilder('p')
-            ->orderBy('p.createdAt', 'DESC')
+            ->orderBy('p.createdAt', \SortDirection::Descending)
             ->setFirstResult($offset)
             ->setMaxResults($limit)
             ->getQuery()
@@ -61,7 +61,7 @@ class ProjectRepository extends ServiceEntityRepository
         return $this->createQueryBuilder('p')
             ->andWhere('p.status = :status')
             ->setParameter('status', Project::STATUS_ACTIVE)
-            ->orderBy('p.createdAt', 'ASC')
+            ->orderBy('p.createdAt', \SortDirection::Ascending)
             ->getQuery()
             ->getResult();
     }

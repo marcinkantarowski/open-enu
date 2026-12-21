@@ -22,12 +22,12 @@ final class AuditEntryRepository extends ServiceEntityRepository
     public function recent(?string $tenantId, int $limit = 50): array
     {
         $qb = $this->createQueryBuilder('a')
-            ->orderBy('a.recordedAt', 'DESC')
+            ->orderBy('a.recordedAt', \SortDirection::Descending)
             // Tie-break on the id, which is a UUIDv7 and therefore ordered by
             // creation. Two entries written in the same second otherwise come
             // back in whatever order Postgres feels like, and a trail whose
             // order changes between two reads of the same page is not a trail.
-            ->addOrderBy('a.id', 'DESC')
+            ->addOrderBy('a.id', \SortDirection::Descending)
             ->setMaxResults(min($limit, 200));
 
         if ($tenantId !== null) {
