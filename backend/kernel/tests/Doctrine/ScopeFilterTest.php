@@ -11,7 +11,6 @@ use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\MockObject\MockObject;
 use PHPUnit\Framework\TestCase;
 use OpenEnu\Kernel\Contract\TenantScopedInterface;
-use OpenEnu\Kernel\Contract\UnitScopedInterface;
 use OpenEnu\Kernel\Doctrine\ScopeContext;
 use OpenEnu\Kernel\Doctrine\ScopeFilter;
 
@@ -115,6 +114,23 @@ final class ScopeFilterTest extends TestCase
         );
     }
 
+    public function testARowWithNoUnitYetIsSeenFromAnyUnitItMayLandIn(): void
+    {
+        $filter = $this->filter();
+        $filter->setScope([ScopeContext::TENANT => 't1', ScopeContext::UNITS => 'u1,u2']);
+
+        self::assertSame(
+            "t.tenant_id = 't1' AND (t.unit_id IN ('u1', 'u2') OR (t.unit_id IS NULL AND jsonb_exists_any(t.unit_candidates, ARRAY['u1', 'u2']::text[])))",
+            $filter->addFilterConstraint($this->metadataFor(UnitCandidatesFixture::class), 't'),
+        );
+
+        // The whole tenant and a forgotten unit set are what they were.
+        $filter->setScope([ScopeContext::TENANT => 't1', ScopeContext::UNITS => ScopeContext::ALL_UNITS]);
+        self::assertSame("t.tenant_id = 't1'", $filter->addFilterConstraint($this->metadataFor(UnitCandidatesFixture::class), 't'));
+        $filter->setScope([ScopeContext::TENANT => 't1', ScopeContext::UNITS => '']);
+        self::assertSame('1 = 0', $filter->addFilterConstraint($this->metadataFor(UnitCandidatesFixture::class), 't'));
+    }
+
     public function testATenantWithNoUnitSetMatchesNoUnitScopedRow(): void
     {
         // Entering a tenant without saying which units is a forgotten scope, not
@@ -139,21 +155,4 @@ final class ScopedFixture implements TenantScopedInterface
 
 final class UnscopedFixture
 {
-}
-
-final class UnitScopedFixture implements UnitScopedInterface
-{
-    public function __construct(private ?string $unit = 'u1')
-    {
-    }
-
-    public function tenantId(): string
-    {
-        return 't1';
-    }
-
-    public function unitId(): ?string
-    {
-        return $this->unit;
-    }
 }

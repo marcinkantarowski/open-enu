@@ -29,7 +29,7 @@
 set -uo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ROOT="$(cd "$HERE/../.." && pwd)"
-. "$HERE/../lib/log.sh"; . "$HERE/../lib/stage.sh"
+. "$HERE/../lib/log.sh"; . "$HERE/../lib/stage.sh"; . "$HERE/../lib/age.sh"
 
 HOST="${1:-}"; DOMAIN="${2:-}"; REPO="${4:-}"; REF="${5:-main}"
 STAGE="$(stage_normalize "${3:-staging}")" || die "STAGE must be staging or production, got: ${3:-}"
@@ -42,7 +42,7 @@ OTHER_DIR="$(stage_dir "$SLUG" "$([ "$STAGE" = production ] && echo staging || e
 
 [ -n "$HOST" ] && [ -n "$DOMAIN" ] || die "usage: provision.sh HOST DOMAIN STAGE [REPO] [REF]"
 
-REMOTE() { ssh -o BatchMode=yes -o ConnectTimeout=15 "$HOST" "$@"; }
+REMOTE() { ssh_to "$HOST" "$@"; }
 DEPLOY_USER="${HOST%@*}"
 [ "$DEPLOY_USER" = "$HOST" ] && DEPLOY_USER=root
 SERVER="${HOST#*@}"
@@ -87,17 +87,27 @@ fi
 # keeps the dump on the same disk and says so in a log nobody reads - so they are
 # installed here, not left for somebody to remember. Separate from Docker: a
 # server image with Docker already on it has neither.
-if REMOTE "command -v age >/dev/null 2>&1 && command -v rclone >/dev/null 2>&1"; then
-  log_skip "age and rclone already installed"
+if REMOTE "command -v rclone >/dev/null 2>&1"; then
+  log_skip "rclone already installed"
 else
   REMOTE "set -e
     SUDO=\$([ \$(id -u) -eq 0 ] && echo '' || echo sudo)
     export DEBIAN_FRONTEND=noninteractive
     \$SUDO apt-get update -qq
-    \$SUDO apt-get install -y -qq age rclone
-  " || die "installing age and rclone failed" \
-         "they need root on the server, like Docker: run once as root@, or give $DEPLOY_USER passwordless sudo"
-  log_ok "age and rclone installed"
+    \$SUDO apt-get install -y -qq rclone
+  " || die "installing rclone failed" \
+         "it needs root on the server, like Docker: run once as root@, or give $DEPLOY_USER passwordless sudo"
+  log_ok "rclone installed"
+fi
+# age from its release, not apt: the distribution's is too old to encrypt to a
+# post-quantum key (scripts/lib/age.sh).
+SERVER_AGE="$(REMOTE "age --version 2>/dev/null" || true)"
+if age_pq_capable "$SERVER_AGE"; then
+  log_skip "age $SERVER_AGE already installed (post-quantum keys work)"
+else
+  REMOTE "$(age_install_script)" || die "installing age $AGE_VERSION failed" \
+    "it needs root and github.com from the server; the archive is checked against scripts/lib/age.sh"
+  log_ok "age $AGE_VERSION installed (checksum verified)"
 fi
 
 # ── 2. the deploy user, created in lockout-safe order ───────────────────────
@@ -108,7 +118,7 @@ if [ "$DEPLOY_USER" != "root" ] && REMOTE "id $DEPLOY_USER >/dev/null 2>&1"; the
   log_skip "user $DEPLOY_USER exists"
 elif [ "$DEPLOY_USER" != "root" ]; then
   log_step "Creating $DEPLOY_USER"
-  ssh -o BatchMode=yes "root@$SERVER" "set -e
+  ssh_to "root@$SERVER" "set -e
     adduser --disabled-password --gecos '' $DEPLOY_USER
     usermod -aG docker $DEPLOY_USER
     mkdir -p /home/$DEPLOY_USER/.ssh && chmod 700 /home/$DEPLOY_USER/.ssh
@@ -198,7 +208,7 @@ if [ "$SYNC" = rsync ]; then
   # and with no git history there, `make promote` has nothing to promote.
   log_warn "SYNC=rsync - pushing the local working tree, not a commit; make promote will not work"
   command -v rsync >/dev/null 2>&1 || die "rsync is not installed"
-  rsync -az --delete \
+  rsync -az --delete -e "ssh ${SSH_OPTS[*]}" \
     --exclude '.git' --exclude 'node_modules' --exclude 'vendor' \
     --exclude '.nuxt' --exclude '.output' --exclude '.out' \
     --exclude 'backend/var' --exclude 'docker/certs' \
@@ -302,7 +312,7 @@ REMOTE "cd $APP_DIR && bash scripts/remote/release.sh" \
 log_step "Waiting for https://api.$DOMAIN/health/deep from here"
 healthy=0
 for _ in $(seq 1 40); do
-  if curl -fsS --max-time 5 "https://api.$DOMAIN/health/deep" 2>/dev/null | grep -q '"status":"ok"'; then
+  if grep -q '"status":"ok"' < <(curl -fsS --max-time 5 "https://api.$DOMAIN/health/deep" 2>/dev/null); then
     healthy=1; break
   fi
   sleep 5
@@ -319,7 +329,7 @@ log_ok "deep health check green from outside"
 "$HERE/install-units.sh" "$HOST" "$STACK" "$APP_DIR" "$STAGE" || log_warn "systemd units not installed - the stack will not return after a reboot"
 
 # ── 12. the backup gate - production only ───────────────────────────────────
-BACKUP_REMOTE="$(REMOTE "grep '^BACKUP_REMOTE=' $APP_DIR/.env 2>/dev/null | cut -d= -f2-" || true)"
+BACKUP_REMOTE="$(REMOTE "bash $APP_DIR/scripts/remote/rclone.sh --backup-remote" 2>/dev/null || true)"
 AGE_PUB="$(REMOTE "grep '^BACKUP_AGE_PUBKEY=' $APP_DIR/.env 2>/dev/null | cut -d= -f2-" || true)"
 
 echo
@@ -334,7 +344,7 @@ if [ -z "$BACKUP_REMOTE" ]; then
     log_fail "BACKUP_REMOTE is not set - this is a production server with no off-box backup" \
       "the stack IS running; this command is refusing to call that finished" \
       "set it on the server and re-run:" \
-      "  ssh $HOST 'cd $APP_DIR && nano .env'   # BACKUP_REMOTE=s3:bucket/path" \
+      "  ssh $HOST 'cd $APP_DIR && nano .env'   # BACKUP_S3_* (or BACKUP_REMOTE=remote:path)" \
       "  make buildprod HOST=$HOST DOMAIN=$DOMAIN REPO=$REPO" \
       "a pg_dump on the same disk as the database is a hope, not a backup"
     exit 1
@@ -346,7 +356,7 @@ elif [ "$STAGE" = production ]; then
   # taken now and looked for where it is supposed to be.
   if [ -z "$AGE_PUB" ]; then
     log_fail "BACKUP_AGE_PUBKEY is not set - the dump would leave this server unencrypted" \
-      "generate the pair on YOUR machine:  age-keygen -o ~/.config/age/<project>.txt" \
+      "generate the pair on YOUR machine:  age-keygen -o ~/.config/age/<project>.txt  (age >= 1.3: post-quantum)" \
       "put the public half (age1...) in .env on the server; the private half never goes there"
     exit 1
   fi
@@ -354,13 +364,13 @@ elif [ "$STAGE" = production ]; then
   if ! REMOTE "cd $APP_DIR && bash scripts/remote/backup.sh manual" >/dev/null 2>&1; then
     log_fail "the backup did not reach $BACKUP_REMOTE" \
       "see why:  ssh $HOST 'cd $APP_DIR && bash scripts/remote/backup.sh manual'" \
-      "the rclone remote belongs to the deploy user:  ssh $HOST rclone config"
+      "the keys are BACKUP_S3_* in .env (or an rclone remote of the deploy user)"
     exit 1
   fi
-  FOUND="$(REMOTE "rclone lsf '$BACKUP_REMOTE/' --include '*-manual.dump.age' 2>/dev/null | wc -l" || echo 0)"
+  FOUND="$(REMOTE "bash $APP_DIR/scripts/remote/rclone.sh lsf '$BACKUP_REMOTE/' --include '*-manual.dump.age' 2>/dev/null | wc -l" || echo 0)"
   if [ "${FOUND:-0}" -eq 0 ]; then
     log_fail "the backup reported success but nothing is listed at $BACKUP_REMOTE" \
-      "look by hand:  ssh $HOST \"rclone lsf '$BACKUP_REMOTE/'\""
+      "look by hand:  ssh $HOST \"bash $APP_DIR/scripts/remote/rclone.sh lsf '$BACKUP_REMOTE/'\""
     exit 1
   fi
   log_ok "an encrypted backup is at $BACKUP_REMOTE"

@@ -13,10 +13,14 @@ let nextId = 1
 export function useToast() {
   function push(message: string, tone: Toast['tone'] = 'info', ms = 5000) {
     const toast: Toast = { id: nextId++, message, tone }
-    toasts.value = [...toasts.value, toast]
+    // A success ends the errors shown before it: what failed was fixed or left
+    // behind, and "Correct the marked fields" still standing beside "Saved"
+    // reads as the save having failed.
+    const kept = tone === 'success' ? toasts.value.filter(t => t.tone !== 'error') : toasts.value
+    toasts.value = [...kept, toast]
 
-    // Errors stay until dismissed. Auto-hiding the one message someone needs to
-    // read - or copy a request id from - is how a UI wastes their time.
+    // Otherwise errors stay until dismissed. Auto-hiding the one message someone
+    // needs to read - or copy a request id from - is how a UI wastes their time.
     if (tone !== 'error') {
       setTimeout(() => dismiss(toast.id), ms)
     }

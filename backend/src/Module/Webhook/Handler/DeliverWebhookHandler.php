@@ -12,6 +12,8 @@ use App\Module\Webhook\Service\WebhookDeliveryFailed;
 use App\Module\Webhook\Service\WebhookSigner;
 use Doctrine\ORM\EntityManagerInterface;
 use OpenEnu\Kernel\Attribute\InfrastructureWrite;
+use Symfony\Component\DependencyInjection\Attribute\Autowire;
+use Symfony\Component\HttpClient\NoPrivateNetworkHttpClient;
 use Symfony\Component\Messenger\Attribute\AsMessageHandler;
 use Symfony\Contracts\HttpClient\Exception\ExceptionInterface;
 use Symfony\Contracts\HttpClient\HttpClientInterface;
@@ -40,6 +42,12 @@ final readonly class DeliverWebhookHandler
         private HttpClientInterface $http,
         private WebhookSigner $signer,
         private EntityManagerInterface $em,
+        // Only where the receiver stands on the developer's own network (the
+        // stack's webhook-echo). Anywhere else the address is a tenant's word,
+        // and a tenant must not be able to point the worker at the database,
+        // the cache or the cloud's metadata service sitting beside it.
+        #[Autowire(param: 'kernel.debug')]
+        private bool $allowPrivateNetworks = false,
     ) {
     }
 
@@ -59,10 +67,15 @@ final readonly class DeliverWebhookHandler
         $headers = $this->signer->headers((string) $delivery->id(), $payload, $endpoint->secret());
 
         try {
-            $response = $this->http->request('POST', $endpoint->url(), [
+            $http = $this->allowPrivateNetworks ? $this->http : new NoPrivateNetworkHttpClient($this->http);
+            $response = $http->request('POST', $endpoint->url(), [
                 'headers' => [...$headers, 'Content-Type' => 'application/json'],
                 'body' => $payload,
                 'timeout' => self::TIMEOUT_SECONDS,
+                // A receiver answers; it does not send the signed payload on
+                // somewhere else. Following a redirect is also how an https://
+                // address on the open internet becomes http://redis:6379.
+                'max_redirects' => 0,
             ]);
 
             $status = $response->getStatusCode();

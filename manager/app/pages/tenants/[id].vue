@@ -37,9 +37,13 @@ const { data, pending, refresh } = await useAsyncData(
 
 const busy = ref(false)
 
-async function suspend() {
-  if (!confirm(t('manager.suspendConfirm', { name: data.value?.name ?? '' }))) return
+// Both ask first, in the product's own dialog (no system confirm()): the
+// browser's box blocks the page, speaks the browser's language and ignores the theme.
+const suspending = ref(false)
+const viewing = ref<Member | null>(null)
 
+async function suspend() {
+  suspending.value = false
   busy.value = true
 
   try {
@@ -64,8 +68,7 @@ async function suspend() {
  * genuine `aud: app` token and gets out of the way.
  */
 async function viewAs(member: Member) {
-  if (!confirm(t('manager.impersonateConfirm', { email: member.email }))) return
-
+  viewing.value = null
   try {
     const session = await api.post<Record<string, unknown>>(
       `/api/manager/tenants/${id.value}/users/${member.id}/impersonate`,
@@ -99,7 +102,7 @@ async function viewAs(member: Member) {
           variant="danger"
           :loading="busy"
           data-testid="tenant-suspend"
-          @click="suspend"
+          @click="suspending = true"
         >
           {{ t('manager.suspend') }}
         </UiButton>
@@ -124,7 +127,7 @@ async function viewAs(member: Member) {
         <template #cell-status="{ row }">{{ label('manager.accountStatus', String(row.status)) }}</template>
 
         <template #cell-actions="{ row }">
-          <UiButton size="sm" data-testid="impersonate" @click="viewAs(row)">
+          <UiButton size="sm" data-testid="impersonate" @click="viewing = row">
             {{ t('manager.viewAs') }}
           </UiButton>
         </template>
@@ -135,5 +138,21 @@ async function viewAs(member: Member) {
          pending requests - added by the module, without this page learning that
          the module exists. Rendered once the tenant is known to exist. -->
     <InjectionPoint v-if="data" name="manager.tenant" :context="{ tenantId: data.id }" />
+
+    <UiDialog v-model:open="suspending" :title="t('manager.suspend')" size="sm">
+      <p class="text-sm" data-testid="tenant-suspend-dialog">{{ t('manager.suspendConfirm', { name: data?.name ?? '' }) }}</p>
+      <template #footer>
+        <UiButton data-testid="tenant-suspend-cancel" @click="suspending = false">{{ t('common.cancel') }}</UiButton>
+        <UiButton variant="danger" data-testid="tenant-suspend-confirm" @click="suspend">{{ t('manager.suspend') }}</UiButton>
+      </template>
+    </UiDialog>
+
+    <UiDialog :open="viewing !== null" :title="t('manager.viewAs')" size="sm" @update:open="viewing = null">
+      <p class="text-sm" data-testid="impersonate-dialog">{{ viewing ? t('manager.impersonateConfirm', { email: viewing.email }) : '' }}</p>
+      <template #footer>
+        <UiButton data-testid="impersonate-cancel" @click="viewing = null">{{ t('common.cancel') }}</UiButton>
+        <UiButton variant="primary" data-testid="impersonate-confirm" @click="viewing && viewAs(viewing)">{{ t('manager.viewAs') }}</UiButton>
+      </template>
+    </UiDialog>
   </div>
 </template>

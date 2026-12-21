@@ -33,7 +33,10 @@ x-logging: &logging
 services:
 
   postgres:
-    image: pgvector/pgvector:pg16
+    # The Debian is part of the tag. A plain pg18 moves to the next Debian on
+    # some later pull, and its glibc sorts text differently from the indexes
+    # already on the volume.
+    image: pgvector/pgvector:pg18-trixie
     container_name: ${STACK:-open-enu}-postgres
     <<: [*restart, *logging]
     environment:
@@ -41,11 +44,17 @@ services:
       POSTGRES_USER: ${DB_USER}
       POSTGRES_PASSWORD: ${DB_PASSWORD}
     volumes:
-      - pgdata:/var/lib/postgresql/data
+      # 18 keeps its data in /var/lib/postgresql/18/docker, so the volume is the
+      # parent. A volume of its own, not 16's: scripts/dev/pg-upgrade.sh copies
+      # the data over and leaves the old one as the way back.
+      - pgdata18:/var/lib/postgresql
       - ./docker/postgres/init:/docker-entrypoint-initdb.d:ro
     # No `ports:`. In dev the port is published for TablePlus; here the only way
     # in is `make tunnel`, which forwards it over SSH for one session.
     networks: [net]
+    # Docker's 64m default /dev/shm is less than one parallel query or index
+    # build shares, and Postgres fails it: "could not resize shared memory".
+    shm_size: 256m
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U ${DB_USER} -d ${DB_NAME}"]
       interval: 10s
@@ -56,7 +65,7 @@ services:
         limits: { memory: 1g }
 
   redis:
-    image: redis:8.10-alpine
+    image: redis:8.12-alpine
     container_name: ${STACK:-open-enu}-redis
     <<: [*restart, *logging]
     command: >
@@ -72,18 +81,30 @@ services:
       retries: 10
 
   mercure:
-    image: dunglas/mercure:v0.24
+    # 1.x speaks Mercure protocol 1.0 (spec 2026-12-21-mercure-protocol-1).
+    image: dunglas/mercure:v1.1
     container_name: ${STACK:-open-enu}-mercure
     <<: [*restart, *logging]
     environment:
       SERVER_NAME: ":80"
       MERCURE_PUBLISHER_JWT_KEY: ${MERCURE_JWT_SECRET}
       MERCURE_SUBSCRIBER_JWT_KEY: ${MERCURE_JWT_SECRET}
+      # Only tokens issued by this stack's API are accepted (protocol 1.0 `iss`).
+      MERCURE_TRUSTED_ISSUERS: https://api.${DOMAIN}
       # cors_origins, not a wildcard: the subscriber token is a cookie, and a
       # wildcard origin with credentials is refused by browsers anyway.
+      # No `anonymous` line at all: it is a flag, not a setting, so `anonymous 0`
+      # switched anonymous subscribers ON. Every update is private and reaches
+      # only a subscriber whose token names the topic; nobody else may connect.
+      # resource_identifier: the `aud` a token must name - one for another
+      # stack's hub is refused even when signed with the same key.
+      # protocol_version_compatibility 8: also accepts 0.x subscribers (`topic=`,
+      # the mercureAuthorization cookie) during the transition; remove a week
+      # after every stack runs protocol 1.0.
       MERCURE_EXTRA_DIRECTIVES: |
+        resource_identifier https://api.${DOMAIN}/.well-known/mercure
+        protocol_version_compatibility 8
         cors_origins https://app.${DOMAIN} https://manager.${DOMAIN}
-        anonymous 0
     networks: [net]
     labels:
       - traefik.enable=true
@@ -125,6 +146,10 @@ services:
       # Redis, and putting that on a 10-second loop turns a slow query into a
       # load-balancer flap.
       - traefik.http.services.${STACK:-open-enu}-api.loadbalancer.healthcheck.path=/health
+      # Without a hostname Traefik sends the container's IP as Host, and
+      # trusted_hosts answers 400: the API is marked down and every request gets
+      # "no available server". `api` is in trusted_hosts (framework.yaml).
+      - traefik.http.services.${STACK:-open-enu}-api.loadbalancer.healthcheck.hostname=api
       - traefik.http.services.${STACK:-open-enu}-api.loadbalancer.healthcheck.interval=10s
     healthcheck:
       # The body, not only the status: a crashed kernel still answers something.
@@ -262,6 +287,6 @@ networks:
     name: ${STACK:-open-enu}-net
 
 volumes:
-  pgdata:
+  pgdata18:
   redisdata:
   storage:

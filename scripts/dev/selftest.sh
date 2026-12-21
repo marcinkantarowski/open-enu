@@ -229,7 +229,7 @@ log_step "Guardrails actually fail when the rule is broken"
 # check and restored after, so one broken fixture cannot leak into the next
 # check and fail it for the wrong reason - which is exactly what happened the
 # first time a compose-file fixture was added here.
-RESTORABLE=(backend/src/Module manager/app/modules backend/composer.json backend/composer.lock backend/phpunit.dist.xml AGENTS.md docker/compose.dev.yml docker/compose.prod.yml docker/compose.staging.yml docker/compose.staging-images.yml docker/project scripts/dev scripts/lib ui-kit/app .ai .project.json landing/content)
+RESTORABLE=(backend/src/Module manager/app/modules backend/composer.json backend/composer.lock backend/phpunit.dist.xml AGENTS.md docker/compose.dev.yml docker/compose.prod.yml docker/compose.staging.yml docker/compose.staging-images.yml docker/compose.replication.yml docker/project docker/node scripts/dev scripts/lib ui-kit/app .ai .project.json landing/content)
 
 # fails_when <label> <check-script> <break-command>
 fails_when() {
@@ -239,7 +239,7 @@ fails_when() {
   local path
   for path in "${RESTORABLE[@]}"; do
     mkdir -p "$snapshot/$(dirname "$path")"
-    cp -r "$WORK/$path" "$snapshot/$path" 2>/dev/null || true
+    cp -R "$WORK/$path" "$snapshot/$path" 2>/dev/null || true
   done
 
   bash -c "$breakage" >/dev/null 2>&1
@@ -263,7 +263,7 @@ fails_when() {
 
   for path in "${RESTORABLE[@]}"; do
     rm -rf "${WORK:?}/$path"
-    cp -r "$snapshot/$path" "$WORK/$path" 2>/dev/null || true
+    cp -R "$snapshot/$path" "$WORK/$path" 2>/dev/null || true
   done
   rm -rf "$snapshot"
 }
@@ -415,6 +415,10 @@ fails_when "i18n-check catches a gendered Polish string" \
   "$WORK/scripts/dev/check-i18n.sh" \
   "sed_inplace 's|nie pochodzi od Ciebie|nie Ty prosiłeś|' '$WORK/backend/src/Module/Identity/i18n/messages.pl.json'"
 
+fails_when "system-dialogs-check catches the browser's confirm()" \
+  "$WORK/scripts/dev/check-system-dialogs.sh" \
+  "printf '<script setup lang=\"ts\">\\nif (!confirm(\"Sure?\")) throw new Error()\\n</script>\\n' > '$WORK/ui-kit/app/components/SelftestConfirm.vue'"
+
 fails_when "typography-check catches a long dash" \
   "$WORK/scripts/dev/check-typography.sh" \
   "printf 'one \\342\\200\\224 two\\n' >> '$WORK/AGENTS.md'"
@@ -423,9 +427,21 @@ fails_when "prod-check catches a published database port" \
   "$WORK/scripts/dev/check-prod-compose.sh" \
   "sed_inplace 's|^  postgres:|  postgres:\\n    ports: [\"5432:5432\"]|' '$WORK/docker/compose.prod.yml'"
 
+fails_when "prod-check catches a landing that cannot write its content database" \
+  "$WORK/scripts/dev/check-prod-compose.sh" \
+  "sed_inplace '/chown node:node/d' '$WORK/docker/node/Dockerfile'"
+
+fails_when "prod-check catches a replica port bound past the loopback" \
+  "$WORK/scripts/dev/check-prod-compose.sh" \
+  "sed_inplace 's|127.0.0.1:5432:5432|5432:5432|' '$WORK/docker/compose.replication.yml'"
+
 fails_when "prod-check catches a production cache kept on a volume" \
   "$WORK/scripts/dev/check-prod-compose.sh" \
   "sed_inplace 's|      - storage:/app/var/storage|      - cache:/app/var|' '$WORK/docker/compose.prod.yml' && printf '  cache:\\n' >> '$WORK/docker/compose.prod.yml'"
+
+fails_when "prod-check catches a Postgres tag that does not name its Debian" \
+  "$WORK/scripts/dev/check-prod-compose.sh" \
+  "sed_inplace -E 's|(image: pgvector/pgvector:pg[0-9]+)-[a-z]+|\\1|' '$WORK/docker/compose.prod.yml' '$WORK/docker/compose.dev.yml'"
 
 fails_when "prod-check catches Redis on another version in dev than in production" \
   "$WORK/scripts/dev/check-prod-compose.sh" \
@@ -515,7 +531,7 @@ fails_when "agents-budget catches an oversized MODULE.md" \
 
 # And the clean tree must still pass - a check that fails on everything is no
 # more useful than one that fails on nothing.
-for c in check-modules check-docs check-i18n check-typography check-landing-seo check-symfony-line check-test-order agents-budget check-prod-compose; do
+for c in check-modules check-docs check-i18n check-typography check-system-dialogs check-landing-seo check-symfony-line check-test-order agents-budget check-prod-compose; do
   if "$WORK/scripts/dev/$c.sh" >/dev/null 2>&1; then
     ok "$c passes on a clean tree"
   else
@@ -532,6 +548,11 @@ log_step "make platform-update - a project follows the platform it was made from
 # follow - with the project's spelling, without touching the kernel's, and
 # without overwriting what the project changed itself.
 UPD="$(mktemp -d)"
+# No automatic gc in these throwaway repositories, for this script and every git
+# it starts (make platform-update included): a commit of a few thousand loose
+# objects starts `gc --auto` in the background, which packs and deletes them
+# while the next `git clone` is still copying - "unable to read tree".
+export GIT_CONFIG_COUNT=2 GIT_CONFIG_KEY_0=gc.auto GIT_CONFIG_VALUE_0=0 GIT_CONFIG_KEY_1=maintenance.auto GIT_CONFIG_VALUE_1=false
 GT=(git -c user.name=selftest -c user.email=selftest@localhost -c commit.gpgsign=false -c init.defaultBranch=main)
 PLAT_DOMAIN="$(sed -n 's/.*"domain"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' "$ROOT/.project.json" | head -1)"
 

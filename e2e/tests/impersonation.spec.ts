@@ -11,14 +11,11 @@ import { signInAsOperator } from '../fixtures/session'
  * the person being impersonated - or anyone looking over a shoulder - can see
  * that it is happening.
  */
-const managerUrl = process.env.E2E_MANAGER_URL ?? 'https://manager.open-enu.local'
+const managerUrl = process.env.E2E_MANAGER_URL ?? 'https://manager.open-enu.localhost'
 
 test('an operator can view a workspace as one of its members, and the banner says so', async ({ browser }) => {
   const context = await browser.newContext({ ignoreHTTPSErrors: true })
   const page = await context.newPage()
-
-  // Both confirmations are deliberate friction in the product; accept them.
-  page.on('dialog', dialog => dialog.accept())
 
   await signInAsOperator(page, managerUrl, OPERATOR.email, OPERATOR.password)
 
@@ -30,9 +27,12 @@ test('an operator can view a workspace as one of its members, and the banner say
 
   // The console hands the session to the tenant app in a new tab rather than
   // rendering tenant screens itself.
+  // Asking first is deliberate friction in the product.
+  await owner.click()
+  await expect(page.getByTestId('impersonate-dialog')).toContainText(OWNER.email)
   const [impersonated] = await Promise.all([
     context.waitForEvent('page'),
-    owner.click(),
+    page.getByTestId('impersonate-confirm').click(),
   ])
 
   await impersonated.waitForLoadState()

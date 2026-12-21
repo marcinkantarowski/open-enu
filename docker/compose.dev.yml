@@ -27,7 +27,10 @@ services:
   #  and a migration later, not an infrastructure change (ADR-0021).
   # ───────────────────────────────────────────────────────────────────────────
   postgres:
-    image: pgvector/pgvector:pg16
+    # The Debian is part of the tag. A plain pg18 moves to the next Debian on
+    # some later pull, and its glibc sorts text differently from the indexes
+    # already on the volume.
+    image: pgvector/pgvector:pg18-trixie
     container_name: ${STACK:-open-enu}-postgres
     restart: unless-stopped
     environment:
@@ -35,10 +38,16 @@ services:
       POSTGRES_USER: ${DB_USER}
       POSTGRES_PASSWORD: ${DB_PASSWORD}
     volumes:
-      - pgdata:/var/lib/postgresql/data
+      # 18 keeps its data in /var/lib/postgresql/18/docker, so the volume is the
+      # parent. A volume of its own, not 16's: scripts/dev/pg-upgrade.sh copies
+      # the data over and leaves the old one as the way back.
+      - pgdata18:/var/lib/postgresql
       - ./docker/postgres/init:/docker-entrypoint-initdb.d:ro
     ports: ["${DB_PORT:-5432}:5432"]     # exposed in dev for TablePlus/psql; never in prod
     networks: [net]
+    # Docker's 64m default /dev/shm is less than one parallel query or index
+    # build shares, and Postgres fails it: "could not resize shared memory".
+    shm_size: 256m
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U ${DB_USER} -d ${DB_NAME}"]
       interval: 5s
@@ -49,7 +58,7 @@ services:
   #  Redis - cache and the `jobs` message transport (never domain events)
   # ───────────────────────────────────────────────────────────────────────────
   redis:
-    image: redis:8.10-alpine
+    image: redis:8.12-alpine
     container_name: ${STACK:-open-enu}-redis
     restart: unless-stopped
     command: >
@@ -71,14 +80,24 @@ services:
   # subscriber cookie can be host-only (see RealtimeTokenController). Traefik
   # ranks rules by length, so this beats the API's bare Host() rule.
   mercure:
-    image: dunglas/mercure:v0.24
+    # 1.x speaks Mercure protocol 1.0 (spec 2026-12-21-mercure-protocol-1).
+    image: dunglas/mercure:v1.1
     container_name: ${STACK:-open-enu}-mercure
     restart: unless-stopped
     environment:
       SERVER_NAME: ':80'
       MERCURE_PUBLISHER_JWT_KEY: ${MERCURE_JWT_SECRET}
       MERCURE_SUBSCRIBER_JWT_KEY: ${MERCURE_JWT_SECRET}
+      # Only tokens issued by this stack's API are accepted (protocol 1.0 `iss`).
+      MERCURE_TRUSTED_ISSUERS: https://api.${DOMAIN}
+      # resource_identifier: the `aud` a token must name - one for another
+      # stack's hub is refused even when signed with the same key.
+      # protocol_version_compatibility 8: also accepts 0.x subscribers (`topic=`,
+      # the mercureAuthorization cookie) during the transition; remove a week
+      # after every stack runs protocol 1.0.
       MERCURE_EXTRA_DIRECTIVES: |
+        resource_identifier https://api.${DOMAIN}/.well-known/mercure
+        protocol_version_compatibility 8
         anonymous
         subscriptions
         cors_origins https://app.${DOMAIN} https://manager.${DOMAIN}
@@ -335,7 +354,7 @@ services:
   #  Mailpit - catches every outbound mail in dev. Nothing leaves the machine.
   # ───────────────────────────────────────────────────────────────────────────
   mailpit:
-    image: axllent/mailpit:v1.31.3
+    image: axllent/mailpit:v1.34.0
     container_name: ${STACK:-open-enu}-mailpit
     restart: unless-stopped
     environment:
@@ -414,6 +433,9 @@ services:
       E2E_MANAGER_URL: https://manager.${DOMAIN}
       E2E_API_BASE: https://api.${DOMAIN}
       E2E_SITE_URL: https://${DOMAIN}
+      # Chromium sends *.localhost to its own loopback; e2e/playwright.config.ts
+      # maps the stack's hosts to the edge container by this name instead.
+      E2E_EDGE_HOST: enu-edge
       # Mailpit's API on the stack's own network: a test that follows an
       # e-mailed link reads the mail the way a person would, from the inbox.
       E2E_MAIL_URL: http://mailpit:8025
@@ -435,7 +457,7 @@ networks:
     name: ${STACK:-open-enu}-net
 
 volumes:
-  pgdata:
+  pgdata18:
   redisdata:
   apivendor:
   apivar:

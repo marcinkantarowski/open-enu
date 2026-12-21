@@ -18,13 +18,18 @@ ROOT := $(patsubst %/,%,$(dir $(abspath $(lastword $(MAKEFILE_LIST)))))
 LIB  := $(ROOT)/scripts/lib
 DEV  := $(ROOT)/scripts/dev
 REMOTE := $(ROOT)/scripts/remote
+# Every ssh a target runs: a keepalive, so a dropped network ends the command in
+# about a minute instead of leaving it waiting forever (scripts use ssh_to from
+# scripts/lib/stage.sh, which says why). No BatchMode: a target may be typed by
+# a person whose key wants a passphrase.
+SSH := ssh -o ConnectTimeout=15 -o ServerAliveInterval=15 -o ServerAliveCountMax=4
 
 # .env is optional at this point: `make env` is what creates it.
 -include .env
 export
 
 PROJECT_SLUG ?= open-enu
-DOMAIN       ?= open-enu.local
+DOMAIN       ?= open-enu.localhost
 
 # COMPOSE_FILE comes from .env: the dev file locally, dev + the staging override
 # on a staging server. Never name the files here - see scripts/lib/compose.sh,
@@ -166,6 +171,7 @@ ports: ## Check that no other project or process holds a host port this stack pu
 
 .PHONY: up
 up: ports edge ## Build images if needed and start every container
+	@$(DEV)/pg-upgrade.sh
 	@$(COMPOSE) up -d --build --remove-orphans
 	@$(DEV)/edge.sh attach
 
@@ -236,7 +242,7 @@ deploy-key: ## Give a stage access to the repo (production read-only, STAGE=stag
 # ═════════════════════════════════════════════════════════════════════════════
 #  A stage's target: HOST/DOMAIN given on the command line, else STAGING_* or
 #  PROD_* from .env. DOMAIN only when it came from the command line - the one
-#  in .env is THIS machine's (open-enu.local), never a server's - and the
+#  in .env is THIS machine's (open-enu.localhost), never a server's - and the
 #  stage's own only with its own host, not with another HOST= named here.
 target_domain = $(if $(filter command line,$(origin DOMAIN)),$(DOMAIN),$(if $(HOST),,$(1)))
 
@@ -265,23 +271,55 @@ promote-gate: test-db arch test typecheck ## The gate `make promote` runs on sta
 
 .PHONY: backup
 backup: ## Take a production backup on the server now: make backup HOST=deploy@ip
-	@ssh "$(HOST)" "cd /opt/$(PROJECT_SLUG)-prod && bash scripts/remote/backup.sh manual"
+	@$(SSH) "$(HOST)" "cd /opt/$(PROJECT_SLUG)-prod && bash scripts/remote/backup.sh manual"
 
 .PHONY: backup-verify
 backup-verify: ## Restore the latest OFF-BOX backup into a scratch database and validate it
 	@$(REMOTE)/backup-verify.sh "$(HOST)"
 
 .PHONY: restore
-restore: ## Put a backup back - destructive, asks for the database name: make restore HOST=deploy@ip [FILE=...]
-	@$(REMOTE)/restore.sh "$(HOST)" "$(FILE)"
+restore: ## Put a backup back - destructive, asks for the database name: make restore HOST=deploy@ip [FILE=...] [FILES=1]
+	@$(REMOTE)/restore.sh "$(HOST)" "$(FILE)" $(if $(FILES),--files)
+
+.PHONY: rollback
+rollback: ## Back to the previous healthy release (code only): make rollback [STAGE=staging] [HOST=deploy@ip] [TO=commit] [DRY=1]
+	@$(SSH) "$(or $(HOST),$(if $(filter staging,$(STAGE)),$(STAGING_HOST),$(PROD_HOST)))" \
+	  "cd /opt/$(PROJECT_SLUG)-$(if $(filter staging,$(STAGE)),staging,prod) && TO='$(TO)' bash scripts/remote/rollback.sh $(if $(DRY),--dry-run)"
+
+.PHONY: units
+units: ## (Re)install a server's systemd units - stack, backup, watch, follow: make units [STAGE=staging] [HOST=deploy@ip]
+	@$(REMOTE)/install-units.sh "$(or $(HOST),$(if $(filter staging,$(STAGE)),$(STAGING_HOST),$(PROD_HOST)))" \
+	  "$(PROJECT_SLUG)-$(if $(filter staging,$(STAGE)),staging,prod)" "/opt/$(PROJECT_SLUG)-$(if $(filter staging,$(STAGE)),staging,prod)" \
+	  "$(if $(filter staging,$(STAGE)),staging,production)"
+
+.PHONY: alert-test
+alert-test: ## Send one test alert from a server to ALERT_WEBHOOK_URL: make alert-test [STAGE=staging] [HOST=deploy@ip]
+	@$(SSH) "$(or $(HOST),$(if $(filter staging,$(STAGE)),$(STAGING_HOST),$(PROD_HOST)))" \
+	  "cd /opt/$(PROJECT_SLUG)-$(if $(filter staging,$(STAGE)),staging,prod) && bash scripts/remote/watch.sh --test"
+
+.PHONY: replica
+replica: ## Stream production's database to a second server over an SSH tunnel (idempotent): make replica [PRIMARY=user@prod] [REPLICA=user@replica]
+	@$(REMOTE)/replica.sh setup "$(or $(PRIMARY),$(PROD_HOST))" "$(or $(REPLICA),$(REPLICA_HOST))"
+
+.PHONY: replica-drill
+replica-drill: ## Promote a throwaway copy of the replica and check it - the live replica is not touched: make replica-drill [REPLICA=user@replica]
+	@$(REMOTE)/replica.sh drill "$(or $(REPLICA),$(REPLICA_HOST))"
+
+.PHONY: replica-promote
+replica-promote: ## FAILOVER - the replica stops following and takes writes; asks first: make replica-promote [REPLICA=user@replica]
+	@$(REMOTE)/replica.sh promote "$(or $(REPLICA),$(REPLICA_HOST))"
+
+.PHONY: copystgdata
+copystgdata: ## Replace the LOCAL database with staging's, to look at a problem in its data (asks first; files stay on staging): make copystgdata [HOST=deploy@ip]
+	@$(REMOTE)/copy-staging-data.sh "$(or $(HOST),$(STAGING_HOST))"
 
 .PHONY: tunnel
 tunnel: ## Forward a stage's database to localhost:15432 for one session: make tunnel HOST=deploy@ip [STAGE=staging]
 	@# Postgres publishes no port on a server, so forward to the container itself.
-	@ip=$$(ssh "$(HOST)" "docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' $(PROJECT_SLUG)-$(if $(filter staging,$(STAGE)),staging,prod)-postgres") \
+	@ip=$$($(SSH) "$(HOST)" "docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' $(PROJECT_SLUG)-$(if $(filter staging,$(STAGE)),staging,prod)-postgres") \
 	 && [ -n "$$ip" ] || { echo "  no $(PROJECT_SLUG)-$(if $(filter staging,$(STAGE)),staging,prod)-postgres container on $(HOST)"; exit 1; }; \
 	 echo "  postgres://$(DB_USER)@127.0.0.1:15432/$(DB_NAME) - ctrl-c to close"; \
-	 ssh -N -L 15432:$$ip:5432 "$(HOST)"
+	 $(SSH) -N -L 15432:$$ip:5432 "$(HOST)"
 
 # ═════════════════════════════════════════════════════════════════════════════
 ##@ Logs & shells
@@ -445,6 +483,14 @@ ci: check-tools env-check arch test-db test smoke typecheck e2e ## The full gate
 # ═════════════════════════════════════════════════════════════════════════════
 ##@ Database
 # ═════════════════════════════════════════════════════════════════════════════
+
+.PHONY: storage-check
+storage-check: ## Write, read back and delete one encrypted file on the configured storage (STORAGE_DSN)
+	@$(CONSOLE) app:storage:check
+
+.PHONY: storage-encrypt
+storage-encrypt: ## Encrypt the volume's files and move them to the configured storage; DRY=1 counts only
+	@$(CONSOLE) app:storage:encrypt $(if $(DRY),--dry-run)
 
 .PHONY: migrate
 migrate: ## Run pending migrations

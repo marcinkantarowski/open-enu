@@ -13,7 +13,7 @@ working with no call site changing.
 |---|---|---|
 | Change state | `CommandBusInterface` | The only write path. See below |
 | Cache something | `Cache\TenantCache` | Keys prefixed and tagged by tenant |
-| Store a file | `Storage\StorageInterface` | Tenant-scoped keys, expiring URLs |
+| Store a file | `Storage\StorageInterface` | Tenant-scoped keys, expiring URLs; encrypted with the tenant's key, on the volume or in S3 (`STORAGE_DSN`). Never read the backend directly: it holds ciphertext |
 | Encrypt a column | `#[ORM\Column(type: 'encrypted_string')]` | Transparent; needs a `*_hash` sibling to search |
 | Detect concurrent edits | `Contract\VersionedInterface` + `Doctrine\OptimisticLock` | Returns 409 with both versions |
 | Announce something happened | extend `Event\DomainEvent` | Through the outbox |
@@ -90,7 +90,9 @@ Ciphertext at rest, plaintext in PHP, per-tenant key derived from `APP_ENCRYPTIO
 
 The cost: **an encrypted column cannot be searched or sorted in SQL.** For equality lookups
 add a sibling `*_hash` column written with `Encryptor::hashForLookup()` - that is how login
-finds a user by an encrypted email address.
+finds a user by an encrypted email address. The hash is keyed (HMAC), so it cannot be computed
+in SQL or outside the application; a column hashed before a key change is recomputed from a
+migration with `LookupRehash::column()`.
 
 ## Open-ended data
 

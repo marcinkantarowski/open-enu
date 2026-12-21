@@ -86,7 +86,10 @@ first run". Use it for anything secret; never ship a real default.
 | `STAGING_MODE` | what a staging server runs: `dev` (the dev stack, for coding on the server) or `images` (production's images, a rehearsal). `release.sh` derives `COMPOSE_FILE`, `APP_ENV` and `APP_DEBUG` from it - see [deployment](deployment.md) → *Which staging* |
 | `APP_SECRET` | sessions and signed URLs. Rotating it logs everyone out |
 | `APP_ENCRYPTION_KEY` | the root of every derived per-tenant key. **Losing it loses the data** |
-| `BACKUP_REMOTE` | an rclone target. Production refuses to finish provisioning without one |
+| `STORAGE_KEK` | seals each tenant's file key (`kernel_file_key`). **Losing it loses every stored file**; one per environment |
+| `STORAGE_DSN` | `local://var/storage` or `s3://BUCKET[/prefix]`, with `STORAGE_S3_ENDPOINT`, `_REGION`, `_ACCESS_KEY`, `_SECRET_KEY` |
+| `BACKUP_REMOTE` | an rclone target. Production refuses to finish provisioning without one. Defaults to `backup:BUCKET/<db>` when `BACKUP_S3_*` is set |
+| `BACKUP_S3_ENDPOINT` / `_REGION` / `_BUCKET` / `_ACCESS_KEY` / `_SECRET_KEY` | the backup bucket, as an rclone remote built from `.env` (`scripts/lib/rclone.sh`) - no `rclone config` on the server |
 
 `APP_ENV` and `APP_STAGE` are separate on purpose: an image staging runs `APP_ENV=prod` so
 Symfony's `when@prod` configuration keeps applying (a dev staging runs `APP_ENV=dev`, and so

@@ -31,6 +31,15 @@
 #  out of Docker and back in through the host, where a firewall can drop it.
 #  The failure looks like a TLS or routing bug, which is the worst kind.
 #
+#  The local domain is ${SLUG}.localhost (RFC 6761): browsers, curl and the
+#  macOS resolver send *.localhost to loopback with no hosts entry. Inside a
+#  container that matters for curl and Chromium: they map every *.localhost to
+#  their own loopback without asking DNS, so they never see the aliases below.
+#  PHP's HttpClient is curl - in dev the kernel's LocalhostResolvingHttpClient
+#  looks those names up through Docker's DNS first; the e2e browser gets a
+#  --host-resolver-rules mapping (e2e/playwright.config.ts). Node (dns.lookup,
+#  fetch) asks Docker's DNS and needs nothing.
+#
 #  See .ai/platform/specs/2026-09-17-open-enu-and-shared-edge.md and
 #  .ai/platform/specs/2026-09-17-staging-and-promotion.md.
 # =============================================================================
@@ -68,8 +77,8 @@ edge_lost_docker() {
   local since
   since="$(docker inspect -f '{{.State.StartedAt}}' "$EDGE" 2>/dev/null)" || return 1
   # Through the proxy the same loss reads as the proxy failing upstream.
-  docker logs --since "$since" --tail 20 "$EDGE" 2>&1 \
-    | grep -qE 'Cannot connect to the Docker daemon|Error response from daemon: .*(502|503)|socket-proxy:2375: connect'
+  grep -qE 'Cannot connect to the Docker daemon|Error response from daemon: .*(502|503)|socket-proxy:2375: connect' \
+    < <(docker logs --since "$since" --tail 20 "$EDGE" 2>&1)
 }
 
 edge_compose_up() {
@@ -81,7 +90,7 @@ edge_compose_up() {
 edge_state() { docker inspect -f '{{.State.Status}}' "$EDGE" 2>/dev/null; }
 proxy_state() { docker inspect -f '{{.State.Status}}' "$PROXY" 2>/dev/null; }
 edge_health() { docker inspect -f '{{if .State.Health}}{{.State.Health.Status}}{{else}}{{.State.Status}}{{end}}' "$EDGE" 2>/dev/null; }
-on_network() { docker inspect -f '{{range $n, $_ := .NetworkSettings.Networks}}{{$n}} {{end}}' "$EDGE" 2>/dev/null | tr ' ' '\n' | grep -qxF "$NET"; }
+on_network() { grep -qxF "$NET" < <(docker inspect -f '{{range $n, $_ := .NetworkSettings.Networks}}{{$n}} {{end}}' "$EDGE" 2>/dev/null | tr ' ' '\n'); }
 
 # write_atomically <path> - stdin to <path> via a temp file, so Traefik's
 # watcher never reads half a file. Every write under dynamic/ goes through it
@@ -155,14 +164,40 @@ render_static() {
   sed -e "s|__LETSENCRYPT_EMAIL__|$email|" -e "s|__LE_CA_SERVER__|$ca|" "$ROOT/docker/edge/traefik.server.yml"
 }
 
+# The access log's rotation: the script beside the log, one line in the deploy
+# user's crontab. Not a systemd timer, which would need sudo on the server; this
+# way every release brings it, to servers provisioned before it existed as well.
+install_log_rotation() {
+  local script="$EDGE_HOME/rotate-logs.sh" line current
+  write_atomically "$script" < "$ROOT/docker/edge/rotate-logs.sh"
+  line="5 0 * * * bash $script >> $EDGE_HOME/rotate-logs.log 2>&1"
+  if ! command -v crontab >/dev/null 2>&1; then
+    log_warn "no crontab on this host - $EDGE_HOME/logs/access.log will grow without limit (apt install cron)"
+    return 0
+  fi
+  # "no crontab for <user>" is an empty one. Any other failure leaves it alone:
+  # writing back what could not be read would erase the user's other lines.
+  if ! current="$(LC_ALL=C crontab -l 2>&1)"; then
+    case "$current" in
+      *"no crontab"*) current="" ;;
+      *) log_warn "could not read the crontab, log rotation not installed: $current"; return 0 ;;
+    esac
+  fi
+  grep -qxF "$line" <<<"$current" && return 0
+  { grep -vF "$script" <<<"$current" | sed '/./,$!d'; echo "$line"; } | crontab - \
+    && log_ok "access log rotation installed (cron, daily)" \
+    || log_warn "could not install the access log rotation in the crontab"
+  return 0
+}
+
 # ── up ──────────────────────────────────────────────────────────────────────
 cmd_up() {
   log_step "Edge - $EDGE ($MODE, $EDGE_HOME)"
-  mkdir -p "$EDGE_HOME/dynamic" "$EDGE_HOME/certs" "$EDGE_HOME/acme" 2>/dev/null \
+  mkdir -p "$EDGE_HOME/dynamic" "$EDGE_HOME/certs" "$EDGE_HOME/acme" "$EDGE_HOME/logs" 2>/dev/null \
     || die "cannot create $EDGE_HOME" "on a server: sudo mkdir -p $EDGE_HOME && sudo chown \$USER $EDGE_HOME"
 
   # Two modes on one Docker host would mean a server edge serving mkcert
-  # certificates, or a laptop requesting Let's Encrypt ones for .local names.
+  # certificates, or a laptop requesting Let's Encrypt ones for .localhost names.
   local marker="$EDGE_HOME/mode"
   if [ -f "$marker" ] && [ "$(cat "$marker")" != "$MODE" ]; then
     die "the edge at $EDGE_HOME runs in $(cat "$marker") mode, and this stack needs $MODE" \
@@ -180,6 +215,7 @@ cmd_up() {
   fi
   if [ "$MODE" = server ]; then
     touch "$EDGE_HOME/acme/acme.json" && chmod 600 "$EDGE_HOME/acme/acme.json"
+    install_log_rotation
   fi
 
   # The edge's definition in the repo against the one the running edge was

@@ -59,7 +59,7 @@ services:
       retries: 5
 
   traefik:
-    image: traefik:v3.7.19
+    image: traefik:v3.7.23
     container_name: enu-edge
     restart: unless-stopped
     ports: ["80:80", "443:443"]
@@ -74,6 +74,8 @@ services:
       - ${EDGE_HOME}/certs:/certs:ro
       # Let's Encrypt state on a server; an empty directory locally.
       - ${EDGE_HOME}/acme:/acme
+      # The access log on a server (rotate-logs.sh rotates it); empty locally.
+      - ${EDGE_HOME}/logs:/var/log/traefik
     healthcheck:
       test: ["CMD", "traefik", "healthcheck", "--ping"]
       interval: 10s

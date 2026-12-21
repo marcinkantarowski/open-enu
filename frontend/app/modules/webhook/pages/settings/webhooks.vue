@@ -52,8 +52,15 @@ const creating = ref(false)
 const busy = ref(false)
 const form = reactive({ url: '', events: [] as string[] })
 const secret = ref<string | null>(null)
+// Said on the field, in the reader's language, before the server refuses it in English.
+const urlError = ref<string | null>(null)
+watch(() => form.url, () => { urlError.value = null })
 
 async function create() {
+  if (!form.url.trim().startsWith('https://')) {
+    urlError.value = t('webhook.urlNotHttps')
+    return
+  }
   busy.value = true
 
   try {
@@ -70,11 +77,13 @@ async function create() {
   }
 }
 
-async function deactivate(endpoint: Endpoint) {
-  if (!confirm(t('webhook.deactivateConfirm', { url: endpoint.url }))) return
+// Deactivating asks first, in the product's own dialog (no system confirm()).
+const deactivating = ref<Endpoint | null>(null)
 
+async function deactivate(endpoint: Endpoint) {
   try {
     await api.del(`/api/webhooks/${endpoint.id}`)
+    deactivating.value = null
     toast.success(t('webhook.deactivated'))
     await refreshEndpoints()
   } catch (error) {
@@ -150,7 +159,8 @@ async function copySecret() {
             v-if="row.active && auth.can('webhook.manage')"
             variant="ghost"
             size="sm"
-            @click="deactivate(row)"
+            data-testid="webhook-deactivate"
+            @click="deactivating = row"
           >
             {{ t('webhook.deactivate') }}
           </UiButton>
@@ -203,13 +213,14 @@ async function copySecret() {
 
     <UiDialog v-model:open="creating" :title="t('webhook.add')">
       <div class="flex flex-col gap-4">
-        <UiField v-slot="field" :label="t('webhook.url')" :hint="t('webhook.urlHint')" required>
+        <UiField v-slot="field" :label="t('webhook.url')" :hint="t('webhook.urlHint')" :error="urlError" required>
           <UiInput
             :id="field.id"
             v-model="form.url"
             placeholder="https://"
             data-testid="webhook-url-input"
             :described-by="field.describedBy"
+            :invalid="field.invalid"
           />
         </UiField>
 
@@ -248,6 +259,14 @@ async function copySecret() {
       <template #footer>
         <UiButton @click="copySecret">{{ t('common.copy') }}</UiButton>
         <UiButton variant="primary" @click="secret = null">{{ t('common.close') }}</UiButton>
+      </template>
+    </UiDialog>
+
+    <UiDialog :open="deactivating !== null" :title="t('webhook.deactivate')" size="sm" @update:open="deactivating = null">
+      <p class="text-sm" data-testid="webhook-deactivate-dialog">{{ deactivating ? t('webhook.deactivateConfirm', { url: deactivating.url }) : '' }}</p>
+      <template #footer>
+        <UiButton data-testid="webhook-deactivate-cancel" @click="deactivating = null">{{ t('common.cancel') }}</UiButton>
+        <UiButton variant="danger" data-testid="webhook-deactivate-confirm" @click="deactivating && deactivate(deactivating)">{{ t('webhook.deactivate') }}</UiButton>
       </template>
     </UiDialog>
   </div>

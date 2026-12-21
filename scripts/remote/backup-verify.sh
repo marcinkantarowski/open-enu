@@ -16,6 +16,7 @@ set -uo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ROOT="$(cd "$HERE/../.." && pwd)"
 . "$HERE/../lib/log.sh"
+. "$HERE/../lib/age.sh"
 
 HOST="${1:-}"
 [ -n "$HOST" ] || die "usage: backup-verify.sh HOST" "example: make backup-verify HOST=deploy@203.0.113.42"
@@ -33,22 +34,46 @@ cleanup() {
 }
 trap cleanup EXIT
 
-REMOTE() { ssh -o BatchMode=yes "$HOST" "$@"; }
+REMOTE() { ssh_to "$HOST" "$@"; }
 
 log_step "Verifying the latest off-box backup"
 
 # ── 1. the latest remote object ─────────────────────────────────────────────
-BACKUP_REMOTE="$(REMOTE "grep '^BACKUP_REMOTE=' $APP_DIR/.env 2>/dev/null | cut -d= -f2-" || true)"
+RC="bash $APP_DIR/scripts/remote/rclone.sh"
+BACKUP_REMOTE="$(REMOTE "$RC --backup-remote" 2>/dev/null || true)"
 [ -n "$BACKUP_REMOTE" ] || die "BACKUP_REMOTE is not set on $HOST" \
   "there is no off-box backup to verify - set it and let one nightly run complete"
 
-LATEST="$(REMOTE "cd $APP_DIR && rclone lsf '$BACKUP_REMOTE/' --include '*.dump*' 2>/dev/null | sort | tail -1")"
+LATEST="$(REMOTE "$RC lsf '$BACKUP_REMOTE/' --include '*.dump*' 2>/dev/null | sort | tail -1")"
 [ -n "$LATEST" ] || die "no dump found at $BACKUP_REMOTE" \
   "the nightly timer has not produced one yet: ssh $HOST 'systemctl status ${SLUG}-prod-backup.timer'"
 
 log_ok "latest: $LATEST"
 
-REMOTE "cd $APP_DIR && rclone copy '$BACKUP_REMOTE/$LATEST' /tmp/verify-$$/ --quiet" \
+# The files of the same run: listed, not fetched - they are the large part, and
+# a bundle that is there and not empty is what a run that read the volume leaves.
+case "$LATEST" in
+  *-pre-*) log_skip "a pre-deploy or pre-restore run - its files are in the nightly one" ;;
+  *)
+    if [ -n "$(REMOTE "$RC --storage-remote" 2>/dev/null)" ]; then
+      # Files in a bucket are copied object for object into <remote>/files/.
+      FILES="$(REMOTE "$RC lsf -R --files-only '$BACKUP_REMOTE/files/' 2>/dev/null | head -1")"
+      [ -n "$FILES" ] || die "nothing at $BACKUP_REMOTE/files/" \
+        "the dump restores rows that point at files that are not backed up" \
+        "see why: ssh $HOST 'cd $APP_DIR && bash scripts/remote/backup.sh manual'"
+      log_ok "files: copied object for object to $BACKUP_REMOTE/files/"
+      FILES=""
+    else
+    FILES="$(REMOTE "$RC lsf '$BACKUP_REMOTE/' --format sp --separator ' ' --include '${LATEST%%.dump*}.files.tar*' 2>/dev/null | head -1")"
+    [ -n "$FILES" ] && [ "${FILES%% *}" -gt 0 ] 2>/dev/null || die "no files bundle next to $LATEST" \
+      "the dump restores rows that point at contracts and documents that are not backed up" \
+      "see why: ssh $HOST 'cd $APP_DIR && bash scripts/remote/backup.sh manual'"
+    log_ok "files: ${FILES#* } (${FILES%% *} bytes)"
+    fi
+    ;;
+esac
+
+REMOTE "$RC copy '$BACKUP_REMOTE/$LATEST' /tmp/verify-$$/ --quiet" \
   || die "could not fetch $LATEST from $BACKUP_REMOTE"
 REMOTE "cat /tmp/verify-$$/$LATEST" > "$WORK/dump" || die "could not read the fetched dump"
 REMOTE "rm -rf /tmp/verify-$$" || true
@@ -61,6 +86,10 @@ if [[ "$LATEST" == *.age ]]; then
   [ -n "${BACKUP_AGE_KEY_FILE:-}" ] || die "this backup is encrypted and no private key was given" \
     "BACKUP_AGE_KEY_FILE=~/.config/age/${SLUG}.txt make backup-verify HOST=$HOST" \
     "the private half is deliberately NOT on the server - that is the point of it"
+  if grep -q '^AGE-SECRET-KEY-PQ-' "$BACKUP_AGE_KEY_FILE" 2>/dev/null && ! age_pq_capable "$(age --version 2>/dev/null)"; then
+    die "the key is post-quantum and this machine's age ($(age --version 2>/dev/null || echo none)) cannot read it" \
+      "age 1.3 or newer: brew upgrade age  /  your package manager"
+  fi
   age --decrypt -i "$BACKUP_AGE_KEY_FILE" -o "$WORK/dump.plain" "$WORK/dump" \
     || die "decryption failed - wrong key?"
   mv "$WORK/dump.plain" "$WORK/dump"
@@ -71,7 +100,7 @@ fi
 log_step "Restoring into a scratch container"
 docker run -d --name "$SCRATCH" \
   -e POSTGRES_PASSWORD=verify -e POSTGRES_USER=verify -e POSTGRES_DB=verify \
-  pgvector/pgvector:pg16 >/dev/null || die "could not start the scratch database"
+  pgvector/pgvector:pg18-trixie >/dev/null || die "could not start the scratch database"
 
 for _ in $(seq 1 30); do
   docker exec "$SCRATCH" pg_isready -U verify >/dev/null 2>&1 && break
@@ -93,7 +122,9 @@ TABLES="$(docker exec "$SCRATCH" psql -U verify -d verify -tAc \
   "a real dump of this application has more than ten; this one is truncated or wrong"
 log_ok "$TABLES tables"
 
-for table in tenant "user" doctrine_migration_versions; do
+# Never a bare `user`: to Postgres that is CURRENT_USER, and selecting from it
+# succeeds in a database with no such table.
+for table in tenant identity_user doctrine_migration_versions; do
   docker exec "$SCRATCH" psql -U verify -d verify -tAc "SELECT 1 FROM $table LIMIT 1;" >/dev/null 2>&1 \
     || die "table $table is missing or unreadable in the restored database"
 done

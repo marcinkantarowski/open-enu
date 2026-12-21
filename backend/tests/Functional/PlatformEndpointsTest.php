@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Tests\Functional;
 
 use App\Tests\Support\ApiTestCase;
+use OpenEnu\Kernel\Http\Controller\RealtimeTokenController;
 
 /**
  * The endpoints the KERNEL owns, which belong to no module.
@@ -68,19 +69,52 @@ final class PlatformEndpointsTest extends ApiTestCase
         self::assertResponseIsSuccessful();
         self::assertSame('/tenants/' . $tenantId . '/events', $this->json()['topic']);
 
-        $cookie = $this->cookie('mercureAuthorization');
+        $cookie = $this->cookie('__Secure-mercure_access_token');
         self::assertNotNull($cookie, 'EventSource cannot set headers, so the credential has to be a cookie.');
 
-        // The claim itself, not just the advertised topic. A `["*"]` subscribe
-        // claim is the obvious thing to write and would hand every authenticated
-        // user every tenant's updates - a leak no query filter can see, because
-        // no query runs.
-        $claims = $this->claims($cookie->getValue());
+        // The grant itself, not just the advertised topic. A `*` grant is the
+        // obvious thing to write and would hand every authenticated user every
+        // tenant's updates - a leak no query filter can see, because no query runs.
+        // Mercure protocol 1.0: an access token whose grants are in
+        // `authorization_details`; `:id` matches exactly one path segment.
+        [$header, $claims] = $this->token($cookie->getValue());
+        self::assertSame('at+jwt', $header['typ']);
+        self::assertSame([[
+            'type' => 'https://mercure.rocks/authorization-detail',
+            'actions' => ['subscribe'],
+            'topics' => [
+                ['match' => '/tenants/' . $tenantId . '/events'],
+                ['match' => '/tenants/' . $tenantId . '/progress/:id', 'match_type' => 'urlpattern'],
+            ],
+        ]], $claims['authorization_details']);
+        self::assertArrayNotHasKey('mercure', $claims);
+
+        // Issued by this API for this hub: the hub trusts nothing else
+        // (MERCURE_TRUSTED_ISSUERS, resource_identifier).
+        self::assertSame($_SERVER['DEFAULT_URI'] ?? $_ENV['DEFAULT_URI'], $claims['iss']);
+        self::assertSame($_SERVER['MERCURE_PUBLIC_URL'] ?? $_ENV['MERCURE_PUBLIC_URL'], $claims['aud']);
+        // The tenant, not the user: an e-mail address must not travel to the hub.
+        self::assertSame('tenant:' . $tenantId, $claims['sub']);
+        self::assertSame(RealtimeTokenController::CLIENT_ID, $claims['client_id']);
+        self::assertGreaterThan(time(), $claims['exp']);
+
+        $this->assertHubCookie($cookie);
+
+        // Until the hub's 0.x compatibility is switched off: the same topics for
+        // a tab opened before the release, which still subscribes with `topic=`.
+        $legacy = $this->cookie('mercureAuthorization');
+        self::assertNotNull($legacy);
+        [, $legacyClaims] = $this->token($legacy->getValue());
         self::assertSame([
             '/tenants/' . $tenantId . '/events',
             '/tenants/' . $tenantId . '/progress/{id}',
-        ], $claims['mercure']['subscribe']);
+        ], $legacyClaims['mercure']['subscribe']);
+        self::assertArrayNotHasKey('publish', $legacyClaims['mercure']);
+        $this->assertHubCookie($legacy);
+    }
 
+    private function assertHubCookie(\Symfony\Component\HttpFoundation\Cookie $cookie): void
+    {
         // Scoped to the hub's path, so it is not attached to every API request.
         self::assertSame('/.well-known/mercure', $cookie->getPath());
 
@@ -89,6 +123,8 @@ final class PlatformEndpointsTest extends ApiTestCase
         // would reach the staging stack.
         self::assertNull($cookie->getDomain(), 'the realtime cookie must not cross hosts');
         self::assertTrue($cookie->isHttpOnly());
+        self::assertTrue($cookie->isSecure(), 'a __Secure- cookie is dropped by browsers unless Secure');
+        self::assertSame('strict', $cookie->getSameSite());
     }
 
     public function testARealtimeTokenIsRefusedWithoutASession(): void
@@ -111,19 +147,23 @@ final class PlatformEndpointsTest extends ApiTestCase
         return null;
     }
 
-    /** @return array<string, mixed> */
-    private function claims(?string $jwt): array
+    /** @return array{0: array<string, mixed>, 1: array<string, mixed>} header and claims */
+    private function token(?string $jwt): array
     {
         self::assertIsString($jwt);
         $parts = explode('.', $jwt);
         self::assertCount(3, $parts, 'A Mercure token is a signed JWT.');
 
-        $payload = base64_decode(strtr($parts[1], '-_', '+/'), true);
-        self::assertIsString($payload);
+        $decode = static function (string $part): array {
+            $json = base64_decode(strtr($part, '-_', '+/'), true);
+            self::assertIsString($json);
 
-        /** @var array<string, mixed> $claims */
-        $claims = json_decode($payload, true, 512, \JSON_THROW_ON_ERROR);
+            /** @var array<string, mixed> $decoded */
+            $decoded = json_decode($json, true, 512, \JSON_THROW_ON_ERROR);
 
-        return $claims;
+            return $decoded;
+        };
+
+        return [$decode($parts[0]), $decode($parts[1])];
     }
 }

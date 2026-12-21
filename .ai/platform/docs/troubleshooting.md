@@ -77,7 +77,7 @@ An empty error message is the other tell: the daemon rejected the API version ou
 Docker ≥ 29 sets a minimum API version (`docker version` → `MinAPIVersion`), and older
 Traefik builds negotiate below it.
 
-**Fix.** Pin a Traefik release new enough for the daemon. This repo runs `traefik:v3.7.19`;
+**Fix.** Pin a Traefik release new enough for the daemon. This repo runs `traefik:v3.7.23`;
 v3.3 fails against Docker 29.
 
 ---

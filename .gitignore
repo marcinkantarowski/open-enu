@@ -53,3 +53,5 @@ Thumbs.db
 # Local dumps taken by scripts/remote/backup.sh when run against this checkout.
 # (.out/ is already ignored above - that is where DNS remediation is written.)
 backups/
+# Release log and watch state on a server (scripts/remote/rollback.sh, watch.sh)
+.ops/

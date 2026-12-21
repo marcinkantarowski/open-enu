@@ -15,8 +15,9 @@ use Symfony\Component\Routing\RouterInterface;
  * instead. The signature covers the storage key and an expiry, so the URL cannot
  * be edited to reach another file and stops working on its own.
  *
- * This is dev-and-small-deployment infrastructure: it streams bytes through PHP.
- * The S3 signer (Phase 8) hands the object straight to the client.
+ * Used on every backend, S3 included: stored objects are ciphertext
+ * (FlysystemStorage), so the bytes have to come through PHP to be decrypted - a
+ * presigned bucket URL would hand the browser something it cannot open.
  */
 final readonly class LocalUrlSigner implements UrlSignerInterface
 {

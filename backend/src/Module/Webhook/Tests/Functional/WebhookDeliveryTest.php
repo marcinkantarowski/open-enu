@@ -118,6 +118,51 @@ final class WebhookDeliveryTest extends KernelTestCase
         self::assertSame(self::URL, $endpoint->url());
     }
 
+    public function testAnAddressInsideTheNetworkIsNeverCalledAndARedirectIsNotFollowed(): void
+    {
+        // The address is a tenant's word. One that names the machine itself, or
+        // the cloud's metadata service, must not be reached at all.
+        foreach (['https://127.0.0.1/hook', 'https://169.254.169.254/latest/meta-data', 'https://10.0.0.5/'] as $i => $inside) {
+            $endpoint = new WebhookEndpoint($this->tenantId, $inside, ['example.project.created'], self::SECRET_PREFIX . 'inside' . $i);
+            $this->em->persist($endpoint);
+        }
+        $this->em->flush();
+        $this->publish(new ProjectCreated('0192f000-0000-7000-8000-00000000a003', 'Inward'));
+
+        $calls = 0;
+        $counting = new MockHttpClient(static function () use (&$calls): MockResponse {
+            ++$calls;
+
+            return new MockResponse('secrets', ['http_code' => 500]);
+        });
+        $deliveries = $this->deliveries()->recent();
+        self::assertCount(3, $deliveries);
+        foreach ($deliveries as $delivery) {
+            try {
+                $this->deliver($delivery, $counting, allowPrivateNetworks: false);
+                self::fail('An address inside the network must fail the delivery.');
+            } catch (WebhookDeliveryFailed $e) {
+                self::assertStringNotContainsString('secrets', $e->getMessage());
+            }
+        }
+        self::assertSame(0, $calls, 'refused before any request is made');
+
+        // And a receiver on the open internet cannot send the worker inward either.
+        $hops = 0;
+        $redirecting = new MockHttpClient(static function (string $method, string $url, array $options) use (&$hops): MockResponse {
+            ++$hops;
+            self::assertSame(0, $options['max_redirects']);
+
+            return new MockResponse('', ['http_code' => 307, 'response_headers' => ['Location' => 'http://redis:6379/']]);
+        });
+        try {
+            $this->deliver($deliveries[0], $redirecting);
+            self::fail('A redirect is a failure, not a new address.');
+        } catch (WebhookDeliveryFailed) {
+            self::assertSame(1, $hops);
+        }
+    }
+
     public function testAFailingReceiverIsRetriedAndEndsUpVisibleInTheLog(): void
     {
         $this->makeEndpoint(self::SECRET_PREFIX . 'failing', ['example.project.created']);
@@ -204,7 +249,7 @@ final class WebhookDeliveryTest extends KernelTestCase
         $publisher($event);
     }
 
-    private function deliver(WebhookDelivery $delivery, HttpClientInterface $http): void
+    private function deliver(WebhookDelivery $delivery, HttpClientInterface $http, bool $allowPrivateNetworks = true): void
     {
         $handler = new DeliverWebhookHandler(
             $this->deliveries(),
@@ -212,6 +257,9 @@ final class WebhookDeliveryTest extends KernelTestCase
             $http,
             new WebhookSigner(),
             $this->em,
+            // The receivers in these tests have names nothing resolves; the
+            // guard has its own test, with addresses that need no resolver.
+            $allowPrivateNetworks,
         );
 
         $handler(new DeliverWebhook((string) $delivery->id()));

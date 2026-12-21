@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace OpenEnu\Kernel\DependencyInjection;
 
 use OpenEnu\Kernel\Health\HealthCheckInterface;
+use OpenEnu\Kernel\Dev\LocalhostResolvingHttpClient;
 use OpenEnu\Kernel\Doctrine\ScopeFilter;
 use OpenEnu\Kernel\Doctrine\Type\EncryptedStringType;
 use OpenEnu\Kernel\Doctrine\Type\EncryptedTenantStringType;
@@ -24,11 +25,13 @@ use Symfony\Component\Config\FileLocator;
 use Symfony\Component\Config\Resource\FileResource;
 use Symfony\Component\Config\Resource\GlobResource;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
+use Symfony\Component\DependencyInjection\ContainerInterface;
 use Symfony\Component\DependencyInjection\Argument\BoundArgument;
 use Symfony\Component\DependencyInjection\Definition;
 use Symfony\Component\DependencyInjection\Extension\Extension;
 use Symfony\Component\DependencyInjection\Extension\PrependExtensionInterface;
 use Symfony\Component\DependencyInjection\Loader\PhpFileLoader;
+use Symfony\Component\DependencyInjection\Reference;
 
 /**
  * Turns a directory under src/Module/ into a live module.
@@ -117,7 +120,6 @@ final class OpenEnuKernelExtension extends Extension implements PrependExtension
                     'is_bundle' => false,
                     'dir' => $module->dir('Entity'),
                     'prefix' => $module->namespace() . 'Entity',
-                    'alias' => $module->name,
                 ];
             }
 
@@ -198,6 +200,8 @@ final class OpenEnuKernelExtension extends Extension implements PrependExtension
         // Where the local storage adapter keeps files. Outside public/, so a
         // file is only ever reachable through a signed, expiring URL.
         $container->setParameter('open_enu.storage.root', '%kernel.project_dir%/var/storage');
+        // local://var/storage or s3://bucket[/prefix] (StorageAdapterFactory).
+        $container->setParameter('open_enu.storage.dsn', '%env(default:open_enu.empty:STORAGE_DSN)%');
         $container->setParameter('open_enu.storage.max_upload_mb', '%env(int:default:open_enu_upload_default:STORAGE_MAX_UPLOAD_MB)%');
         $container->setParameter('open_enu_upload_default', 25);
 
@@ -241,6 +245,16 @@ final class OpenEnuKernelExtension extends Extension implements PrependExtension
 
         $loader = new PhpFileLoader($container, new FileLocator(\dirname(__DIR__, 2) . '/config'));
         $loader->load('services.php');
+
+        // The dev domain is <slug>.localhost, and curl sends those names to its
+        // own loopback: without this, the API cannot reach the stack's own
+        // hosts (app:mcp:serve, a webhook to webhook-echo). Never in prod, where
+        // no name ends in .localhost and a tenant's URL is not ours to resolve.
+        if (\in_array($container->getParameter('kernel.environment'), ['dev', 'test'], true)) {
+            $container->register(LocalhostResolvingHttpClient::class, LocalhostResolvingHttpClient::class)
+                ->setDecoratedService('http_client', null, 0, ContainerInterface::IGNORE_ON_INVALID_REFERENCE)
+                ->setArguments([new Reference('.inner')]);
+        }
 
         // Autoconfiguration is GLOBAL; `_instanceof` in services.php is not - it
         // applies only to services defined in that file. Module services are

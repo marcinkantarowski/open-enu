@@ -76,6 +76,25 @@ final class EncryptorTest extends TestCase
         $e->decrypt($tampered, 'tenant-a');
     }
 
+    public function testATruncatedTagIsRefusedHoweverWellItMatches(): void
+    {
+        $e = $this->encryptor();
+        [$version, $iv, $ciphertext, $tag] = explode(':', $e->encrypt('{"u":"someone"}', null));
+
+        // The genuine tag's first byte: OpenSSL alone would accept it, and with
+        // it every forgery that guesses one byte right.
+        $short = implode(':', [$version, $iv, $ciphertext, base64_encode(substr((string) base64_decode($tag, true), 0, 1))]);
+        try {
+            $e->decrypt($short, null);
+            self::fail('A one-byte tag must not authenticate anything.');
+        } catch (\RuntimeException $caught) {
+            self::assertStringContainsString('Decryption failed', $caught->getMessage());
+        }
+
+        $this->expectException(\RuntimeException::class);
+        $e->decrypt(implode(':', [$version, base64_encode('short'), $ciphertext, $tag]), null);
+    }
+
     public function testADifferentMasterKeyCannotDecryptIt(): void
     {
         $cipher = $this->encryptor()->encrypt('secret', 'tenant-a');
@@ -94,6 +113,16 @@ final class EncryptorTest extends TestCase
             $e->hashForLookup('Jan@Example.com'),
             $e->hashForLookup('  jan@example.com  '),
         );
+    }
+
+    public function testLookupHashIsKeyedSoItCannotBeReversedByTryingEveryValue(): void
+    {
+        // A PESEL is ten digits: whoever holds a plain SHA-256 of one holds the number.
+        $hash = $this->encryptor()->hashForLookup('44051401359');
+
+        self::assertNotSame(hash('sha256', '44051401359'), $hash);
+        self::assertNotSame($hash, $this->encryptor('another-master-key-of-32-characters!!!!')->hashForLookup('44051401359'));
+        self::assertSame(64, \strlen($hash), 'the column is 64 characters wide');
     }
 
     public function testAShortMasterKeyIsRefused(): void

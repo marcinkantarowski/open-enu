@@ -161,7 +161,7 @@ APP_DEBUG=${APP_DEBUG}
 APP_STAGE=${APP_STAGE}
 APP_SECRET=${APP_SECRET}
 
-DATABASE_URL="postgresql://${DB_USER}:${DB_PASSWORD}@postgres:5432/${DB_NAME}?serverVersion=16&charset=utf8"
+DATABASE_URL="postgresql://${DB_USER}:${DB_PASSWORD}@postgres:5432/${DB_NAME}?serverVersion=18&charset=utf8"
 REDIS_URL="redis://:${REDIS_PASSWORD}@redis:6379"
 
 # Domain events ride the Doctrine transport so they commit in the same
@@ -172,8 +172,8 @@ MESSENGER_TRANSPORT_JOBS="\${REDIS_URL}/jobs"
 MESSENGER_TRANSPORT_FAILED="doctrine://default?queue_name=failed"
 
 MAILER_DSN=${MAILER_DSN}
-MAILER_FROM=${MAILER_FROM}
-MAILER_REPLY_TO=${MAILER_REPLY_TO}
+MAILER_FROM=${MAILER_FROM:-noreply@${DOMAIN}}
+MAILER_REPLY_TO=${MAILER_REPLY_TO:-support@${DOMAIN}}
 
 MERCURE_URL=http://mercure/.well-known/mercure
 MERCURE_PUBLIC_URL=${mercure}
@@ -186,6 +186,11 @@ JWT_PASSPHRASE=${JWT_PASSPHRASE}
 APP_ENCRYPTION_KEY=${APP_ENCRYPTION_KEY}
 
 STORAGE_DSN=${STORAGE_DSN}
+STORAGE_S3_ENDPOINT=${STORAGE_S3_ENDPOINT:-}
+STORAGE_S3_REGION=${STORAGE_S3_REGION:-}
+STORAGE_S3_ACCESS_KEY=${STORAGE_S3_ACCESS_KEY:-}
+STORAGE_S3_SECRET_KEY=${STORAGE_S3_SECRET_KEY:-}
+STORAGE_KEK=${STORAGE_KEK:-}
 STORAGE_MAX_UPLOAD_MB=${STORAGE_MAX_UPLOAD_MB}
 
 DEFAULT_LOCALE=${DEFAULT_LOCALE:-en}
@@ -204,6 +209,7 @@ MANAGER_URL=${manager_url}
 SITE_URL=${site_url}
 
 SENTRY_DSN=${SENTRY_DSN}
+SENTRY_RELEASE=${SENTRY_RELEASE:-}
 OTEL_EXPORTER_OTLP_ENDPOINT=${OTEL_EXPORTER_OTLP_ENDPOINT}
 EOF
 
@@ -216,7 +222,7 @@ EOF
   cat > "$ROOT/backend/.env.test.local" <<EOF
 $banner
 
-DATABASE_URL="postgresql://${DB_USER}:${DB_PASSWORD}@postgres:5432/${DB_NAME}?serverVersion=16&charset=utf8"
+DATABASE_URL="postgresql://${DB_USER}:${DB_PASSWORD}@postgres:5432/${DB_NAME}?serverVersion=18&charset=utf8"
 REDIS_URL="redis://:${REDIS_PASSWORD}@redis:6379"
 # The internal hub: /health/deep is tested against the real one, as it is
 # against the real Postgres and Redis.
@@ -242,6 +248,7 @@ NUXT_PUBLIC_DEFAULT_LOCALE=${DEFAULT_LOCALE:-en}
 NUXT_PUBLIC_SITE_URL=${site_url}
 NUXT_PUBLIC_DEMO_CONTENT=${DEMO_CONTENT:-true}
 NUXT_PUBLIC_SENTRY_DSN=${SENTRY_DSN}
+NUXT_PUBLIC_SENTRY_RELEASE=${SENTRY_RELEASE:-}
 EOF
 
   cat > "$ROOT/manager/.env" <<EOF
@@ -254,6 +261,7 @@ NUXT_PUBLIC_DOMAIN=${DOMAIN}
 NUXT_PUBLIC_DEFAULT_LOCALE=${DEFAULT_LOCALE:-en}
 NUXT_PUBLIC_APP_URL=${app_url}
 NUXT_PUBLIC_SENTRY_DSN=${SENTRY_DSN}
+NUXT_PUBLIC_SENTRY_RELEASE=${SENTRY_RELEASE:-}
 EOF
 
   # Only production may be indexed. A staging server is the same site on a

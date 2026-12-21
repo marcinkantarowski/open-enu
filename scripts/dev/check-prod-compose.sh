@@ -59,7 +59,7 @@ CONFIG="$(docker compose --project-directory "$ROOT" --env-file "$ROOT/.env" "${
 # The scheduler script and the Traefik config are mounted on purpose; the
 # application tree is not. A bind mount over /app means the image is no longer
 # what runs, and opcache never notices the difference.
-if grep -E '^\s+source: .*/(backend|frontend|manager|landing|ui-kit)' <<<"$CONFIG" | grep -q .; then
+if grep -qE '^\s+source: .*/(backend|frontend|manager|landing|ui-kit)' <<<"$CONFIG"; then
   bad "the production stack bind-mounts application source" \
       "images are immutable in production - that is what makes a rollback a tag change" \
       "$(grep -E '^\s+source: .*/(backend|frontend|manager|landing|ui-kit)' <<<"$CONFIG" | head -3)"
@@ -77,6 +77,19 @@ if grep -qE '^\s+target: /app/var(/cache)?$' <<<"$CONFIG"; then
       "the cache would survive into the next release - mount only /app/var/storage"
 else
   log_ok "the Symfony cache lives and dies with its image"
+fi
+
+# ── 1c. the landing can write its content database ──────────────────────────
+# @nuxt/content builds it when the server starts, as the `node` user. With no
+# directory of its own the server runs, the home page answers 200 - and every
+# page from content/ is a 404 (found on staging, 2026-12-20).
+NODE_DOCKERFILE="$ROOT/docker/node/Dockerfile"
+content_db="$(sed -nE 's/^(ENV)?[[:space:]]+NUXT_CONTENT_DATABASE_FILENAME=([^[:space:]]+).*/\2/p' "$NODE_DOCKERFILE")"
+if [ -z "$content_db" ] || ! grep -qF "chown node:node ${content_db%/*} " "$NODE_DOCKERFILE"; then
+  bad "the landing has nowhere to write its content database" \
+      "set NUXT_CONTENT_DATABASE_FILENAME in docker/node/Dockerfile, in a directory chowned to node"
+else
+  log_ok "the landing can write its content database"
 fi
 
 # ── 2. no published database or cache port ──────────────────────────────────
@@ -102,13 +115,38 @@ for service in postgres redis; do
   fi
 done
 
+# ── 2b. a replica's port is on the loopback, and only there ─────────────────
+# compose.replication.yml publishes postgres for the replica's SSH tunnel. Bound
+# to 127.0.0.1 it is reachable from this server alone; bound to anything else
+# Docker puts it past ufw and onto the internet.
+REPL="$ROOT/docker/compose.replication.yml"
+if [ -f "$REPL" ]; then
+  RCONFIG="$(docker compose --project-directory "$ROOT" --env-file "$ROOT/.env" "${PROD_FILES[@]}" -f "$REPL" config 2>/dev/null)" \
+    || { bad "compose.replication.yml does not parse with compose.prod.yml"; RCONFIG=""; }
+  open="$(RCONFIG="$RCONFIG" python3 -c '
+import os, re
+block = re.search(r"^  postgres:\n(.*?)(?=^  \S|\Z)", os.environ["RCONFIG"], re.S | re.M)
+ports = re.findall(r"^      - (.*?)(?=^      - |^    \S|\Z)", re.search(r"^    ports:\n(.*?)(?=^    \S|\Z)", block.group(1), re.S | re.M).group(1), re.S | re.M) if block and "    ports:" in block.group(1) else []
+for p in ports:
+    ip = re.search(r"host_ip:\s*\"?([^\s\"]+)", p)
+    if not ip or ip.group(1) != "127.0.0.1":
+        print((ip.group(1) if ip else "0.0.0.0") + ":" + (re.search(r"published:\s*\"?(\d+)", p) or [None, "?"])[1])
+')"
+  if [ -n "$RCONFIG" ] && [ -n "$open" ]; then
+    bad "compose.replication.yml publishes postgres on $(tr '\n' ' ' <<<"$open")" \
+        "bind it to 127.0.0.1 - the replica comes in through an SSH tunnel, never over the network"
+  elif [ -n "$RCONFIG" ]; then
+    log_ok "the replica's postgres port is on the loopback only"
+  fi
+fi
+
 # ── 3. every image pinned ───────────────────────────────────────────────────
 unpinned="$(grep -E '^\s+image: ' <<<"$CONFIG" | grep -vE ':[A-Za-z0-9][A-Za-z0-9._-]*$' || true)"
 if [ -n "$unpinned" ]; then
   bad "an image is not pinned to a tag" \
       "\`latest\` means a pull in six months deploys a system nobody tested" \
       "$unpinned"
-elif grep -E '^\s+image: .*:latest$' <<<"$CONFIG" | grep -qv "${STACK:-open-enu}-"; then
+elif grep -qv "${STACK:-open-enu}-" < <(grep -E '^\s+image: .*:latest$' <<<"$CONFIG"); then
   bad "a third-party image is pinned to :latest" "pin a version"
 else
   log_ok "every third-party image is pinned"
@@ -129,6 +167,18 @@ for service in postgres redis mercure; do
     || drift=1
 done
 [ "$drift" -eq 0 ] && log_ok "postgres, redis and mercure run the same image in dev and production"
+
+# ── 3c. the Postgres tag names its Debian ───────────────────────────────────
+# A plain pg16 or pg18 moved from Debian 12 to 13 under the same name
+# (2026-12-08). Another glibc sorts text differently, so the indexes already on
+# the volume silently return wrong rows after the next pull.
+pg_image="$(sed -n "/^  postgres:/,/^  [a-z]/s/^    image: //p" "$FILE" | head -1)"
+if grep -qE -- '-(bookworm|trixie|forky)$' <<<"$pg_image"; then
+  log_ok "postgres names its Debian ($pg_image)"
+else
+  bad "the postgres image does not name its Debian: ${pg_image:-nothing}" \
+      "pin it, e.g. pgvector/pgvector:pg18-trixie - a plain tag changes glibc, and with it the sort order of every text index"
+fi
 
 # ── 4. everything public terminates TLS with a real resolver ────────────────
 # Routers are DISCOVERED, not listed. They are named <slug>-<service>, and a
@@ -183,6 +233,21 @@ for router in "${secure[@]}"; do
              "add traefik.http.routers.$router.middlewares=rate-limit@file - the edge no longer applies it to every request"; unlimited=1; }
 done
 [ "$unlimited" -eq 0 ] && log_ok "every public router is behind the rate limit (${#secure[@]})"
+
+# ── 4c. every load-balancer healthcheck names a host ────────────────────────
+# Traefik polls a service at its container IP and sends that IP as Host. The API
+# refuses an untrusted Host with a 400 (framework.yaml trusted_hosts), Traefik
+# marks the service down, and the whole API answers "no available server" -
+# which is how the first staging deploy with trusted_hosts went down.
+unnamed=0
+while read -r service; do
+  [ -n "$service" ] || continue
+  grep -qF "traefik.http.services.$service.loadbalancer.healthcheck.hostname" <<<"$CONFIG" \
+    || { bad "service $service has a Traefik healthcheck without a hostname" \
+             "add traefik.http.services.$service.loadbalancer.healthcheck.hostname=<a host in trusted_hosts>"; unnamed=1; }
+done < <(grep -oE 'traefik\.http\.services\.[A-Za-z0-9_-]+\.loadbalancer\.healthcheck\.path' <<<"$CONFIG" \
+           | sed -E 's/^traefik\.http\.services\.//; s/\.loadbalancer.*$//' | sort -u)
+[ "$unnamed" -eq 0 ] && log_ok "every load-balancer healthcheck names a trusted host"
 
 # ── 5. no dev-only services leaked in ───────────────────────────────────────
 for service in mailpit webhook-echo e2e; do
@@ -267,7 +332,7 @@ IFILE="$ROOT/docker/compose.staging-images.yml"
 if [ -f "$IFILE" ]; then
   staging_invariants "image staging" "$FILE" "$IFILE"
   # The production rule, held here too: a project file could still mount source.
-  if grep -E '^\s+source: .*/(backend|frontend|manager|landing|ui-kit)' <<<"$STAGING_CONFIG" | grep -q .; then
+  if grep -qE '^\s+source: .*/(backend|frontend|manager|landing|ui-kit)' <<<"$STAGING_CONFIG"; then
     bad "image staging bind-mounts application source" \
         "it rehearses production's images - a mount means it runs something production does not"
   else

@@ -88,11 +88,13 @@ async function save() {
   }
 }
 
-async function archive(unit: Unit) {
-  if (!confirm(t('unit.archiveConfirm', { name: unit.name }))) return
+// Archiving asks first, in the product's own dialog (no system confirm()).
+const archiving = ref<Unit | null>(null)
 
+async function archive(unit: Unit) {
   try {
     await api.post(`/api/units/${unit.id}/archive`)
+    archiving.value = null
     toast.success(t('unit.archived'))
     await refresh()
   } catch (error) {
@@ -145,7 +147,7 @@ async function archive(unit: Unit) {
               <UiButton variant="ghost" size="sm" :icon="FolderInput" :aria-label="t('unit.moveNamed', { name: row.name })" @click="open('move', row)" />
             </UiTooltip>
             <UiTooltip :content="t('unit.archive')">
-              <UiButton variant="ghost" size="sm" :icon="Archive" :aria-label="t('unit.archiveNamed', { name: row.name })" @click="archive(row)" />
+              <UiButton variant="ghost" size="sm" :icon="Archive" :aria-label="t('unit.archiveNamed', { name: row.name })" data-testid="unit-archive" @click="archiving = row" />
             </UiTooltip>
           </div>
         </template>
@@ -170,6 +172,14 @@ async function archive(unit: Unit) {
       <template #footer>
         <UiButton @click="dialog.open = false">{{ t('common.cancel') }}</UiButton>
         <UiButton variant="primary" type="submit" form="unit-form" :loading="busy" data-testid="unit-form-save">{{ t('common.save') }}</UiButton>
+      </template>
+    </UiDialog>
+
+    <UiDialog :open="archiving !== null" :title="archiving ? t('unit.archiveNamed', { name: archiving.name }) : ''" size="sm" @update:open="archiving = null">
+      <p class="text-sm" data-testid="unit-archive-dialog">{{ archiving ? t('unit.archiveConfirm', { name: archiving.name }) : '' }}</p>
+      <template #footer>
+        <UiButton data-testid="unit-archive-cancel" @click="archiving = null">{{ t('common.cancel') }}</UiButton>
+        <UiButton variant="danger" data-testid="unit-archive-confirm" @click="archiving && archive(archiving)">{{ t('unit.archive') }}</UiButton>
       </template>
     </UiDialog>
   </div>

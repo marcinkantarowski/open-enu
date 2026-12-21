@@ -60,11 +60,13 @@ async function create() {
   }
 }
 
-async function revoke(key: ApiKey) {
-  if (!confirm(t('apiKey.revokeConfirm', { name: key.name }))) return
+// Revoking asks first, in the product's own dialog (no system confirm()).
+const revoking = ref<ApiKey | null>(null)
 
+async function revoke(key: ApiKey) {
   try {
     await api.del(`/api/api-keys/${key.id}`)
+    revoking.value = null
     toast.success(t('apiKey.revoked'))
     await refresh()
   } catch (error) {
@@ -117,7 +119,8 @@ async function copySecret() {
             v-else-if="auth.can('api_key.manage')"
             variant="ghost"
             size="sm"
-            @click="revoke(row)"
+            data-testid="api-key-revoke"
+            @click="revoking = row"
           >
             {{ t('apiKey.revoke') }}
           </UiButton>
@@ -169,6 +172,14 @@ async function copySecret() {
       <template #footer>
         <UiButton @click="copySecret">{{ t('common.copy') }}</UiButton>
         <UiButton variant="primary" @click="secret = null">{{ t('common.close') }}</UiButton>
+      </template>
+    </UiDialog>
+
+    <UiDialog :open="revoking !== null" :title="t('apiKey.revoke')" size="sm" @update:open="revoking = null">
+      <p class="text-sm" data-testid="api-key-revoke-dialog">{{ revoking ? t('apiKey.revokeConfirm', { name: revoking.name }) : '' }}</p>
+      <template #footer>
+        <UiButton data-testid="api-key-revoke-cancel" @click="revoking = null">{{ t('common.cancel') }}</UiButton>
+        <UiButton variant="danger" data-testid="api-key-revoke-confirm" @click="revoking && revoke(revoking)">{{ t('apiKey.revoke') }}</UiButton>
       </template>
     </UiDialog>
   </div>

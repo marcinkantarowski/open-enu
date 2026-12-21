@@ -1,0 +1,13 @@
+# =============================================================================
+#  Production with a streaming replica (scripts/remote/replica.sh).
+#  Added to COMPOSE_FILE by release.sh when REPLICA_HOST is set in .env.
+# =============================================================================
+#  Postgres answers on the server's LOOPBACK only. The replica reaches it through
+#  an SSH tunnel whose key may open this one address and nothing else
+#  (authorized_keys: restrict,port-forwarding,permitopen="127.0.0.1:5432"), so
+#  the database is still on no network but the server's own. `make prod-check`
+#  fails a postgres port bound to any other address.
+# =============================================================================
+services:
+  postgres:
+    ports: ["127.0.0.1:5432:5432"]

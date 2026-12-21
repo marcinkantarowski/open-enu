@@ -102,6 +102,91 @@ Running `promote` from the staging server with production on **another** server 
 server holds an SSH key to production - a real widening of what a compromised staging box
 reaches. Promoting from your machine avoids it.
 
+## Staging follows a branch
+
+`STAGING_FOLLOW=main` in the **staging** `.env`, then `make units STAGE=staging` once: a timer
+on the server fetches every two minutes and, when `origin/main` moved, fast-forwards and
+releases - merged is deployed. It polls rather than being pushed to, so GitHub holds no key
+to the server. It moves only a checkout that is plainly following (on the branch, clean, not
+diverged); anything else is someone at work, and it waits until `make deploystaging` puts the
+checkout back. No CI gate: a red commit reaches staging, which is what staging is for;
+production's gate is `make promote`. A release that fails health is sent to
+`ALERT_WEBHOOK_URL`. `scripts/remote/follow.sh`.
+
+## Rolling back
+
+```bash
+make rollback                      # production, to the release before this one
+make rollback STAGE=staging DRY=1  # say what it would do
+make rollback TO=<commit>          # somewhere specific
+```
+
+Every release that passed its health check is a line in `.ops/releases.log` on the server;
+the target is the newest one whose commit differs from what runs now - something that was
+live and healthy, never a guess. Code only: migrations stay applied, and the script names
+the ones it steps over. When the schema is what broke, the way back is the pre-deploy dump
+(`make restore`). A rollback leaves HEAD detached on purpose, which also pauses a following
+staging; `make deploystaging` / `make promote` move it forward again.
+`scripts/remote/rollback.sh`.
+
+## A new PostgreSQL major
+
+A major cannot read the previous one's files, so each has a volume of its own
+(`<stack>_pgdata` for 16, `<stack>_pgdata18` for 18). `make up` and every release run
+`scripts/dev/pg-upgrade.sh` first. On a stack still on the old volume it stops what uses the
+database, starts the new server beside the old one, copies the application's database with a
+dump and restore, compares every table's row count, the sequences and the indexes, and only
+then switches. Otherwise it does nothing.
+
+- **Plan for downtime**: under a minute for a database of 30 MB, longer for a large one.
+- **If it fails** before the switch, the copy is removed and the stack goes on as it was.
+- **The old volume is kept.** Remove it by hand once you are sure.
+- **`make rollback` to a release from before the move** returns to the old volume, so what
+  was written since is not visible; the script says so.
+- **A streaming replica** cannot follow across majors: run `make replica` again afterwards.
+
+The image tag names its Debian (`pg18-trixie`), and `prod-check` holds that: another glibc
+sorts text differently, which breaks the text indexes already on the volume.
+
+## Alerts
+
+`ALERT_WEBHOOK_URL` in a server's `.env` (a Slack incoming webhook, or anything that takes
+`{"text": …}`), then `make units` and `make alert-test`. `scripts/remote/watch.sh` runs every
+five minutes:
+
+| Where | Checks |
+|---|---|
+| production | `/health/deep` through the edge · disk · the last **complete off-box** backup (26 h) · certificates of the four hosts (14 days) · `pg_wal` size · the replica's slot and lag |
+| replica | disk · streaming · replay · production's `/health` **from outside** - the check left when the production server is what died · the last promotion drill (35 days) |
+| staging | disk |
+
+A check alerts on its second failure in a row (a release's restart is not a page), reminds
+every six hours, and says when it recovered. Thresholds are `WATCH_*` in `.env`, documented
+in the script. A server with no webhook logs the alert and fails its unit instead.
+
+## A streaming replica
+
+```bash
+make replica PRIMARY=deploy@prod-host REPLICA=user@replica-host   # idempotent
+make replica-drill                                                # rehearse a failover
+make replica-promote                                              # the real one; asks first
+```
+
+Production's postgres publishes 5432 on its **loopback** only
+(`docker/compose.replication.yml`, held there by `prod-check`). The replica holds an SSH key
+that production's `authorized_keys` lets forward to `127.0.0.1:5432` and do nothing else; a
+systemd unit on the replica keeps that tunnel up and a hot standby streams through it. No
+database port on any network, nothing new in a firewall. On production it adds a
+`replicator` role, a slot capped at 8 GB of held WAL, and `REPLICA_HOST` in `.env`, which
+keeps the port through every release.
+
+The **drill** copies the live standby into a throwaway container, promotes it, writes to it
+and compares its schema with the replica's - the live replica is never touched. A timer runs
+it monthly and `watch.sh` alerts when the last one is older than 35 days. **Promotion** is
+for when production's database is gone: the replica stops following and takes writes; serve
+from it by `buildprod` on a fresh server and a `pg_dump` from the promoted replica, then
+`make replica` against the new primary. `scripts/remote/replica.sh`.
+
 ## Subsequent releases without staging
 
 ```bash
@@ -182,7 +267,13 @@ attacker holding the server can decrypt protects against disk failure and nothin
 things only you can provide:
 
 1. A key pair, made on your machine: `age-keygen -o ~/.config/age/<project>.txt`. The
-   public half (`age1...`) goes in `.env` on the server as `BACKUP_AGE_PUBKEY`.
+   public half goes in `.env` on the server as `BACKUP_AGE_PUBKEY`. With age 1.3 or newer
+   it is **post-quantum** (`age1pq1...`, about 2000 characters) - keep it so: the dump and
+   the secrets bundle (with `STORAGE_KEK`, which opens every stored file) are the only
+   public-key ciphertext in the backups, and a copy taken today can wait for a quantum
+   computer. The distribution's age is too old to encrypt to it, so `buildprod` installs
+   the release pinned and checksummed in `scripts/lib/age.sh`; a classic `age1...` key works
+   too. The private half goes to a password manager, never to the server.
 2. An rclone remote for the **deploy user** (the nightly unit runs as it):
    `ssh deploy@… rclone config`. Give it the narrowest access the storage offers - the token
    sits on the server, and whoever takes the server takes the token.
@@ -190,18 +281,44 @@ things only you can provide:
    and fails unless the encrypted dump is listed on the remote.
 
 A backup run that cannot reach the remote, or would send a dump in the clear, exits 1: the
-nightly unit shows failed instead of logging a warning nobody reads. Seven days of nightly
-dumps and secrets bundles are kept on the remote; pre-deploy and manual dumps are not pruned.
+nightly unit shows failed instead of logging a warning nobody reads. A run is three files
+named alike - `<db>-<stamp>-<label>.dump`, `.secrets.tar` (`.env`, JWT keys, the edge's
+`acme.json`) and `.files.tar` (the `storage` volume: contracts, documents, attachments) -
+each `.age`-encrypted. A run that cannot read the files exits 1 as well. The timer's run is
+`nightly`, on a Sunday `weekly`, on the 1st `monthly`; the remote keeps 7 days, 28 days and
+92 days of them (ADR-0019). Pre-deploy and pre-restore runs skip the files; they and manual
+runs are not pruned.
 
 ```bash
 make backup-verify HOST=deploy@…    # pulls the latest REMOTE dump, restores it into a
                                     # scratch container, checks the schema and row counts
 make restore HOST=deploy@…          # destructive; asks for the database name, and takes a
                                     # safety dump of the current state first
+make restore HOST=deploy@… FILES=1  # also the storage volume from the same run - a new
+                                    # server, or a lost volume; files added since stay
 ```
 
 `backup-verify` reads the remote object, not a local copy - the remote one is what exists
 after the disk dies.
+
+**A backup bucket from `.env`.** Instead of an rclone remote, set `BACKUP_S3_ENDPOINT`,
+`_REGION`, `_BUCKET`, `_ACCESS_KEY` and `_SECRET_KEY`: the scripts build the remote from them
+(`scripts/lib/rclone.sh`, `scripts/remote/rclone.sh` for a command by hand) and
+`BACKUP_REMOTE` defaults to `backup:<bucket>/<db>`. Give that user write and read but **not
+delete**, and let the bucket's lifecycle rule expire old copies: a server taken together with
+its key cannot then destroy the backups. The 7/4/3 pruning is refused and ignored.
+
+**Files in a bucket** (`STORAGE_DSN=s3://…`) are not tarred: each run copies what is new to
+`<remote>/files/`, object for object. They are ciphertext already - each tenant's key, sealed
+by `STORAGE_KEK`, which travels in the age-encrypted secrets bundle - so age would only add a
+full re-upload. With a lifecycle rule that expires copies, an expired file is copied again the
+next run, and a file deleted in the application leaves the backup with the rule.
+`restore FILES=1` copies `<remote>/files/` back into the bucket.
+
+**Between the nightly runs.** `<slug>-backup-intraday.timer` runs `backup.sh intraday` every
+hour but the nightly one: the new files, and on even hours a dump of the database to
+`<remote>/intraday/` (no secrets bundle, no tar). Give that prefix a short lifecycle rule
+(three days); `watch.sh` alerts when it has not run for three hours.
 
 ## A project's own services and routes
 
@@ -236,6 +353,9 @@ on `web` with TLS settings, and lists the plain-HTTP routers it found.
 | Stack up, health gate red | `ssh $HOST 'cd /opt/<slug>-prod && docker compose logs --tail=80 api; docker logs --tail=80 enu-edge'` |
 | Deploy failed mid-migration | The application containers were not restarted; the old ones are still serving (a database or Redis whose image changed was recreated). The pre-deploy dump is in `/opt/<slug>-prod/backups`; the rollback command is printed |
 | Need the database locally | `make tunnel HOST=… [STAGE=staging]` → `postgres://…@127.0.0.1:15432/…` for one session |
+| Need staging's data in the local stack | `make copystgdata` - replaces the local database and the local `APP_ENCRYPTION_KEY` with staging's (asks first); stored files are not copied |
+| An alert, and you want the detail | `ssh $HOST 'cd /opt/<slug>-prod && bash scripts/remote/watch.sh'` - every check with its reason |
+| The last release broke production | `make rollback` - code back to the previous healthy release; the schema stays |
 | Gone after a reboot | `systemctl status <slug>-prod.service` / `<slug>-staging.service` - the reason a kernel update at 4am is not an outage |
 
 ## What is checked, and what is not
@@ -259,3 +379,11 @@ HSTS inside it.
 **Not covered by any automated test in this repository:** the scripts have never been run
 end to end against a real VPS - `provision`, `release`, `deploy` and `promote` included. Their logic is linted and their refusals are tested; the
 provisioning path itself is verified the first time you point it at a server.
+
+## The access log
+
+The edge writes every request to `/opt/enu-edge/logs/access.log` on the server (JSON, without query
+strings - they carry tokens). `make edge`, which every release runs, installs the daily rotation in
+the deploy user's crontab: `docker/edge/rotate-logs.sh`, archives kept for 90 days (`KEEP_DAYS`).
+The log holds visitors' IP addresses, so the privacy policy has to name that period. Read an archive
+with `zcat /opt/enu-edge/logs/access-<date>*.log.gz`. Traefik's own errors stay in `docker logs enu-edge`.

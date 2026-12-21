@@ -55,13 +55,13 @@ TARGETS=(
   "manager.$DOMAIN|/|200|content=\"operator\"|manager"
   "api.$DOMAIN|/health|200|\"status\":\"ok\"|API health"
   "api.$DOMAIN|/health/deep|200|\"status\":\"ok\"|API readiness"
-  "api.$DOMAIN|/.well-known/mercure|400|topic|Mercure hub (on the API host)"
+  "api.$DOMAIN|/.well-known/mercure|400|\"match\" subscription parameter|Mercure hub (on the API host)"
   "traefik.$DOMAIN|/dashboard/|200|<!DOCTYPE html>|Traefik dashboard"
   "mail.$DOMAIN|/|200|Mailpit|Mailpit"
 )
 # Two expectations that look wrong and are not:
-#   Mercure answers 400 to a subscribe with no topic - that is the hub replying,
-#   which is the thing being tested. A 502 would mean it is not there at all.
+#   Mercure answers 400 to a subscribe with no `match` (protocol 1.0; it was
+#   `topic` in 0.x) - that is the hub replying, which is the thing being tested. A 502 would mean it is not there at all.
 #   Traefik redirects / to /dashboard/, so the dashboard is probed at its real path.
 
 TIMEOUT="${SMOKE_TIMEOUT:-10}"

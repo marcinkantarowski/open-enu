@@ -33,7 +33,7 @@ socket, where router names (`api`, `frontend`, …) were the same in every proje
 | PHP namespace, bundle | `OpenEnu\Kernel\`, `OpenEnuKernel*` | never - masked |
 | Container parameters, service tags, loader types, cookies | `open_enu.*`, `open_enu_*` | never - contains neither slug nor name |
 | PHPStan rule identifiers | `openEnu.*` | never - same reason |
-| Project slug, name, domain, database | `open-enu`, `OpenEnu`, `open-enu.local`, `open_enu` | yes |
+| Project slug, name, domain, database | `open-enu`, `OpenEnu`, `open-enu.localhost`, `open_enu` | yes |
 
 The rule that makes the table hold: **a framework identifier must not contain the project's
 slug or studly name.** Underscored and camel-cased forms satisfy it by construction; the
@@ -50,7 +50,7 @@ must not rename it apart from its siblings.
   directory (`EDGE_HOME`, default `~/.local/share/enu-edge`); Traefik's file provider picks
   the certificate by SNI.
 - The edge **joins each project's network** with that project's hostnames as aliases, so a
-  container on `open-enu-net` still reaches `https://app.open-enu.local` the way a browser
+  container on `open-enu-net` still reaches `https://app.open-enu.localhost` the way a browser
   does. `make down` detaches it first.
 - Every router and service name is prefixed with `PROJECT_SLUG`, and every routed container
   names the network Traefik must use.

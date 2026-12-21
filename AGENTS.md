@@ -310,6 +310,7 @@ This table grows with each phase - a row appears when the thing it routes to exi
 | Background work on a clock | a `clock` file in the module (`minute app:x:run` / `daily app:x:sweep`) + the `Console/` command it names; `docker/api/scheduler.sh` reads it |
 | Logs, error tracking, traces, "is anything stuck?" | [`.ai/platform/docs/observability.md`](.ai/platform/docs/observability.md) |
 | **Deploying anything, anywhere** | [`.ai/platform/docs/deployment.md`](.ai/platform/docs/deployment.md) |
+| Alerts, a database replica, rolling back, staging that follows a branch | `.ai/platform/docs/deployment.md` → *Alerts*, *A streaming replica*, *Rolling back*, *Staging follows a branch* |
 | Staging and production (one server or two); vibe coding on staging; `make promote` | `.ai/platform/docs/deployment.md` → *The loop* + `scripts/lib/stage.sh` |
 | Staging as the dev stack or as production's images (`STAGING_MODE`) | `.ai/platform/docs/deployment.md` → *Which staging* + `docker/compose.staging-images.yml` |
 | DNS, certificates, deploy keys, "it will not provision" | `scripts/remote/preflight.sh` - the failure message names the fix |

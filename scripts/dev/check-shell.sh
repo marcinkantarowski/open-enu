@@ -21,7 +21,11 @@ HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ROOT="$(cd "$HERE/../.." && pwd)"
 . "$HERE/../lib/log.sh"
 
-IMAGE="koalaman/shellcheck:stable"
+# Pinned. `stable` moves on its own: 0.12.0 arrived with two new warnings and
+# failed every pull request at once, on scripts none of them had touched. A
+# new version is adopted by changing this line and fixing what it finds, in
+# one change.
+IMAGE="koalaman/shellcheck:v0.12.0"
 
 log_step "ShellCheck"
 
@@ -72,6 +76,24 @@ if [ -n "$bare" ]; then
   exit 1
 fi
 log_ok "every write Traefik watches goes through write_atomically"
+
+# An ssh without a keepalive waits forever on a connection that died without
+# a FIN - a laptop changing network mid-deploy. The server ended the session;
+# the laptop showed "Building" for 40 minutes. Scripts reach a server through
+# ssh_to (scripts/lib/stage.sh), make targets through $(SSH). Matched only
+# where ssh is a command: after a line start, `;`, `&`, `|`, `(`, `{`, `@` or
+# `$(` - not in a hint like "inspect: ssh $HOST ...".
+bare="$(cd "$ROOT" && { grep -rnE '(^|[;&|({@]|\$\(|\$\$\()[[:space:]]*ssh( |$)' scripts --include='*.sh'; \
+        grep -nE '(^|[;&|({@]|\$\(|\$\$\()[[:space:]]*ssh( |$)' Makefile | sed 's/^/Makefile:/'; } \
+        | grep -vE '^[^:]+:[0-9]+:[[:space:]]*#' | grep -vE '^scripts/lib/stage.sh:[0-9]+:ssh_to\(\)' || true)"
+if [ -n "$bare" ]; then
+  printf '%s\n' "$bare" >&2
+  echo
+  log_fail "a bare ssh above - it hangs forever when the network drops mid-command" \
+    "call ssh_to from scripts/lib/stage.sh (source it first), or \$(SSH) in the Makefile"
+  exit 1
+fi
+log_ok "every ssh carries a keepalive"
 
 command -v docker >/dev/null 2>&1 || die "docker is required to run shellcheck"
 

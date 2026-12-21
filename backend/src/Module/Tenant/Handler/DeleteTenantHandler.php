@@ -9,6 +9,7 @@ use App\Module\Tenant\Event\TenantDeleted;
 use App\Module\Tenant\Repository\TenantRepository;
 use Doctrine\ORM\EntityManagerInterface;
 use OpenEnu\Kernel\Cache\TenantCache;
+use OpenEnu\Kernel\Storage\Crypto\FileKeyProviderInterface;
 use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
 use Symfony\Component\Messenger\Attribute\AsMessageHandler;
 use Symfony\Component\Messenger\MessageBusInterface;
@@ -21,6 +22,7 @@ final readonly class DeleteTenantHandler
         private EntityManagerInterface $em,
         private TenantCache $cache,
         private MessageBusInterface $events,
+        private FileKeyProviderInterface $fileKeys,
     ) {
     }
 
@@ -36,6 +38,11 @@ final readonly class DeleteTenantHandler
 
         $this->em->remove($tenant);
         $this->em->flush();
+
+        // Crypto-shredding, in the same transaction: every file the tenant ever
+        // stored - old bucket versions and backups included - is unreadable
+        // from this commit on, whatever deleting the objects manages to reach.
+        $this->fileKeys->destroy($command->tenantId);
 
         // One tag drops everything anything cached for this tenant. Without it,
         // a recreated slug could serve the deleted tenant's cached data.

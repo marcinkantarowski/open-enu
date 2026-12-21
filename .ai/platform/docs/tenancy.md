@@ -133,6 +133,7 @@ filter with a second dimension, and the same fail-closed rule.
 | | |
 |---|---|
 | `Contract\UnitScopedInterface` | the row has a nullable `unit_id`; reads become `unit_id IN (...)` |
+| `Contract\UnitCandidatesInterface` | also a jsonb `unit_candidates`: a row with no unit yet is seen and written from any unit it may land in |
 | `ScopeContext::enterTenant($id)` | the tenant with **every** unit - a console command, a setup hook, an API key |
 | `ScopeContext::enterUnits($id, $units)` | the tenant narrowed to these units, already expanded to their subtrees |
 | `Doctrine\UnitWriteGuard` | a narrowed caller cannot persist a row into a unit outside its set |
@@ -145,6 +146,8 @@ filter with a second dimension, and the same fail-closed rule.
   is the forgotten case, exactly as a missing tenant is; say `enterTenant()`.
 - **A row with no unit is the whole tenant's**, seen only by those who see all of it. That
   is what lets an existing entity become unit-scoped without assigning old rows first.
+  Unless it names candidates (`UnitCandidatesInterface`): an application not yet routed to a
+  branch is then also seen - and written - from each branch it may go to, and from no other.
 - **System writes are not narrowed.** With no unit set in scope at all, the guard stands
   aside: the caller is the system writing a row whose unit it states. A signed-in request
   always has a set.

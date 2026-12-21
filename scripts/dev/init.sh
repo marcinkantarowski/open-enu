@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # =============================================================================
-#  make init NAME=myproject [DOMAIN=myproject.local]
+#  make init NAME=myproject [DOMAIN=myproject.localhost]
 # =============================================================================
 #  Turns the boilerplate into a named project: compose project and container
 #  names, database name and user, app titles, docs, default domain.
@@ -64,7 +64,7 @@ OLD_DOMAIN="$(read_manifest domain)"
 # ── target identity ─────────────────────────────────────────────────────────
 # my-project -> MyProject
 NEW_NAME="$(echo "$NEW_SLUG" | awk -F'-' '{for(i=1;i<=NF;i++) printf toupper(substr($i,1,1)) substr($i,2); print ""}')"
-NEW_DOMAIN="${DOMAIN:-${NEW_SLUG}.local}"
+NEW_DOMAIN="${DOMAIN:-${NEW_SLUG}.localhost}"
 # PostgreSQL identifiers: dashes are legal only when quoted, and they leak into
 # DSNs, backup filenames and psql one-liners where nobody quotes them. Use an
 # underscore form for anything that becomes a database identifier.

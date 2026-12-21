@@ -7,6 +7,7 @@ namespace OpenEnu\Kernel\Doctrine;
 use Doctrine\ORM\Mapping\ClassMetadata;
 use Doctrine\ORM\Query\Filter\SQLFilter;
 use OpenEnu\Kernel\Contract\TenantScopedInterface;
+use OpenEnu\Kernel\Contract\UnitCandidatesInterface;
 use OpenEnu\Kernel\Contract\UnitScopedInterface;
 
 /**
@@ -87,12 +88,20 @@ final class ScopeFilter extends SQLFilter
                 return '1 = 0';
             }
 
-            $predicates[] = sprintf(
-                '%s.%s IN (%s)',
-                $targetTableAlias,
-                $column,
-                implode(', ', array_map($this->getConnection()->quote(...), explode(',', $value))),
-            );
+            $units = implode(', ', array_map($this->getConnection()->quote(...), explode(',', $value)));
+            $predicate = sprintf('%s.%s IN (%s)', $targetTableAlias, $column, $units);
+            if ($targetEntity->getReflectionClass()->implementsInterface(UnitCandidatesInterface::class)) {
+                // A row with no unit yet, seen from any unit it may land in. The
+                // function, not the `?|` operator: DBAL reads `?` as a parameter.
+                $predicate = sprintf(
+                    '(%1$s OR (%2$s.%3$s IS NULL AND jsonb_exists_any(%2$s.unit_candidates, ARRAY[%4$s]::text[])))',
+                    $predicate,
+                    $targetTableAlias,
+                    $column,
+                    $units,
+                );
+            }
+            $predicates[] = $predicate;
         }
 
         return implode(' AND ', $predicates);

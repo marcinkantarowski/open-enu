@@ -147,7 +147,7 @@ enforce them are built **first** (Phase 2), so every later phase is developed un
 | API docs | `nelmio/api-doc-bundle` → `openapi.json` | 5.x |
 | Async | Symfony Messenger - Doctrine transport (outbox + failed), Redis transport (jobs); Symfony Scheduler | 7.4 |
 | Realtime | Mercure hub (SSE) | `dunglas/mercure` **pinned** |
-| DB | PostgreSQL (pgvector image - extension available, unused by default) | 16 |
+| DB | PostgreSQL (pgvector image - extension available, unused by default) | 18 |
 | Cache/queue | Redis | 8 |
 | Mail | Symfony Mailer; Mailpit in dev, SMTP/Brevo in prod | - |
 | Errors | Sentry SDK in all four apps, **no-op when `SENTRY_DSN` is empty** | - |
@@ -236,7 +236,7 @@ imports `App\`.
 
 ## 5. Domain topology
 
-One base domain drives everything. `DOMAIN=open-enu.local` in dev, `open-enu.com` in prod.
+One base domain drives everything. `DOMAIN=open-enu.localhost` in dev, `open-enu.com` in prod.
 
 | Host | Serves | dev | staging | prod |
 |---|---|---|---|---|
@@ -694,7 +694,7 @@ Bind-mounted source, hot reload everywhere.
 | Service | Notes |
 |---|---|
 | *(edge)* | **No Traefik in the project.** `enu-edge` (`docker/edge/`) is one Traefik per Docker host, shared by every project on it; `make edge` starts it, registers the project's mkcert cert and `traefik.${DOMAIN}` dashboard, and `make up` attaches it to `${PROJECT_SLUG}-net` with the project's hostnames as aliases. Routers are named `${PROJECT_SLUG}-<service>` |
-| `postgres` | pgvector/pg16, healthcheck, port 5432 exposed for TablePlus |
+| `postgres` | pgvector/pg18, healthcheck, port 5432 exposed for TablePlus |
 | `redis` | password-protected, appendonly |
 | `mercure` | anonymous subscribers allowed in dev only |
 | `api` | php-fpm + nginx via supervisord, xdebug available behind a build arg |

@@ -16,12 +16,12 @@ set -uo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 . "$HERE/../lib/log.sh"
 . "$HERE/../lib/net.sh"
+. "$HERE/../lib/stage.sh"
 
 HOST="${1:-}"; DOMAIN="${2:-}"; REPO="${3:-}"; REF="${4:-main}"
 # Which key the server clones with: staging has its own (github-staging). A
 # provisioning run sets GIT_HOST; `make preflight STAGE=staging` sets STAGE.
 if [ -z "${GIT_HOST:-}" ] && [ -n "${STAGE:-}" ]; then
-  . "$HERE/../lib/stage.sh"
   GIT_HOST="$(stage_git_host "$(stage_normalize "$STAGE")")" || die "STAGE must be staging or production"
 fi
 [ -n "$HOST" ] && [ -n "$DOMAIN" ] || die \
@@ -31,7 +31,7 @@ fi
 WARNINGS=()
 warn() { WARNINGS+=("$1"); log_warn "$1"; }
 
-REMOTE() { ssh -o BatchMode=yes -o ConnectTimeout=10 "$HOST" "$@"; }
+REMOTE() { ssh_to "$HOST" "$@"; }
 
 # ── target IP: the address in HOST, or the A record of its hostname ─────────
 HOSTPART="${HOST#*@}"

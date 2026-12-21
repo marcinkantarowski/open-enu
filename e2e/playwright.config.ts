@@ -13,7 +13,19 @@ import { defineConfig, devices } from '@playwright/test'
  * it needs the whole stack up, and a 60-second pre-commit gate cannot ask for
  * that (.ai/platform/PLAN.md §13).
  */
-const appUrl = process.env.E2E_APP_URL ?? 'https://app.open-enu.local'
+const appUrl = process.env.E2E_APP_URL ?? 'https://app.open-enu.localhost'
+
+// Chromium, like curl, sends every *.localhost to its own loopback without
+// asking DNS. In the e2e container that loopback is the runner itself, not the
+// edge, so every page would be "connection refused". E2E_EDGE_HOST (set by
+// docker/compose.dev.yml) names the edge container, and the browser is told to
+// resolve the stack's hosts to it. Run outside Docker the variable is unset and
+// *.localhost reaches the edge through the host's own loopback, as intended.
+const devDomain = new URL(appUrl).hostname.replace(/^app\./, '')
+const edgeHost = process.env.E2E_EDGE_HOST
+const launchOptions = edgeHost && devDomain.endsWith('.localhost')
+  ? { args: [`--host-resolver-rules=MAP *.${devDomain} ${edgeHost}, MAP ${devDomain} ${edgeHost}`] }
+  : undefined
 
 export default defineConfig({
   testDir: './tests',
@@ -45,6 +57,8 @@ export default defineConfig({
     // container has no reason to trust it, and importing it would test the
     // certificate rather than the application.
     ignoreHTTPSErrors: true,
+
+    launchOptions,
 
     trace: 'retain-on-failure',
     screenshot: 'only-on-failure',
