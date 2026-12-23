@@ -57,7 +57,7 @@ class SecurityToken
     private ?Uuid $tenantId = null;
 
     /** @var array<string, mixed> */
-    #[ORM\Column(type: Types::JSON, options: ['jsonb' => true])]
+    #[ORM\Column(type: Types::JSONB)]
     private array $payload = [];
 
     #[ORM\Column(type: Types::DATETIME_IMMUTABLE)]

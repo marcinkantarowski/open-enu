@@ -56,7 +56,7 @@ class Setting implements VersionedInterface
      *
      * @var array{value: mixed}
      */
-    #[ORM\Column(type: Types::JSON, options: ['jsonb' => true])]
+    #[ORM\Column(type: Types::JSONB)]
     private array $defaultValue;
 
     /** Lets a tenant owner change it, rather than only an operator. */

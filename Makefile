@@ -525,7 +525,8 @@ db-reset: ## Drop every table and re-run migrations from scratch (dev only)
 	   -c 'DROP SCHEMA public CASCADE; CREATE SCHEMA public;' \
 	   -c 'CREATE EXTENSION IF NOT EXISTS pg_trgm;'; \
 	 $(CONSOLE) doctrine:migrations:sync-metadata-storage --no-interaction; \
-	 $(CONSOLE) doctrine:migrations:migrate --no-interaction --allow-no-migration
+	 $(CONSOLE) doctrine:migrations:migrate --no-interaction --allow-no-migration; \
+	 $(CONSOLE) app:flags:sync
 
 .PHONY: flags
 flags: ## Reconcile every module's declared feature flags into the database (idempotent)

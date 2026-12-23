@@ -47,11 +47,11 @@ class Role implements TenantScopedInterface, VersionedInterface
     private ?string $name;
 
     /** @var list<string> */
-    #[ORM\Column(type: Types::JSON, options: ['jsonb' => true])]
+    #[ORM\Column(type: Types::JSONB)]
     private array $permissions = [];
 
     /** @var list<string> every permission declared when this role was last saved */
-    #[ORM\Column(type: Types::JSON, options: ['jsonb' => true])]
+    #[ORM\Column(type: Types::JSONB)]
     private array $known = [];
 
     /** `admin`, `member`, or null for a tenant's own role. */

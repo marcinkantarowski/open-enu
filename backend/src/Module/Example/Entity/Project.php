@@ -83,7 +83,7 @@ class Project implements VersionedInterface, UnitScopedInterface
     private ?string $description = null;
 
     /** @var array<string, mixed> */
-    #[ORM\Column(type: Types::JSON, options: ['jsonb' => true])]
+    #[ORM\Column(type: Types::JSONB)]
     private array $attributes = [];
 
     #[ORM\Column(type: Types::STRING, length: 16)]

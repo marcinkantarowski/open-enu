@@ -45,7 +45,7 @@ class WebhookDelivery implements TenantScopedInterface
     private string $eventName;
 
     /** @var array<string, mixed> */
-    #[ORM\Column(type: Types::JSON, options: ['jsonb' => true])]
+    #[ORM\Column(type: Types::JSONB)]
     private array $payload;
 
     #[ORM\Column(type: Types::STRING, length: 16)]

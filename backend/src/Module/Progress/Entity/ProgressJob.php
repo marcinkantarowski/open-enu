@@ -49,7 +49,7 @@ class ProgressJob implements TenantScopedInterface
     private string $status = self::STATUS_RUNNING;
 
     /** @var array<string, mixed> */
-    #[ORM\Column(type: Types::JSON, options: ['jsonb' => true])]
+    #[ORM\Column(type: Types::JSONB)]
     private array $result = [];
 
     #[ORM\Column(type: Types::TEXT, nullable: true)]

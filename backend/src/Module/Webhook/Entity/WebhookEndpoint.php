@@ -42,7 +42,7 @@ class WebhookEndpoint implements TenantScopedInterface, VersionedInterface
      *
      * @var list<string>
      */
-    #[ORM\Column(type: Types::JSON, options: ['jsonb' => true])]
+    #[ORM\Column(type: Types::JSONB)]
     private array $events = [];
 
     /** Shown once, at creation. Ciphertext here; never returned again. */

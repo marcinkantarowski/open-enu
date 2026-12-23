@@ -38,7 +38,7 @@ class Notification implements TenantScopedInterface
     private string $type;
 
     /** @var array<string, scalar|null> translation arguments, not prose */
-    #[ORM\Column(type: Types::JSON, options: ['jsonb' => true])]
+    #[ORM\Column(type: Types::JSONB)]
     private array $context;
 
     #[ORM\Column(type: Types::DATETIME_IMMUTABLE, nullable: true)]

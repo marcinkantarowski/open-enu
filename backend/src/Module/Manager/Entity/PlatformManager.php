@@ -52,7 +52,7 @@ class PlatformManager implements UserInterface, PasswordAuthenticatedUserInterfa
     private ?string $displayName = null;
 
     /** @var list<string> */
-    #[ORM\Column(type: Types::JSON, options: ['jsonb' => true])]
+    #[ORM\Column(type: Types::JSONB)]
     private array $roles = [self::ROLE_OPERATOR];
 
     #[ORM\Column(type: Types::BOOLEAN)]
