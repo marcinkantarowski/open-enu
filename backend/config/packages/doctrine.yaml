@@ -7,6 +7,11 @@ doctrine:
         #server_version: '16'
 
         profiling_collect_backtrace: '%kernel.debug%'
+        # A jsonb column read back from the database is the JSONB type (as in
+        # DBAL 5), not JSON plus a deprecated `jsonb` platform option - so the
+        # schema comparison matches the entities' Types::JSONB without a warning.
+        mapping_types:
+            jsonb: jsonb
         # No `use_savepoints`: DBAL 4 always nests transactions with savepoints,
         # and DoctrineBundle 3 removed the switch.
 

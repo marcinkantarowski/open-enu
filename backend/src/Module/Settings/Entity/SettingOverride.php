@@ -34,7 +34,7 @@ class SettingOverride implements TenantScopedInterface
     private Setting $setting;
 
     /** @var array{value: mixed} boxed, for the same reason as Setting::$defaultValue */
-    #[ORM\Column(type: Types::JSON, options: ['jsonb' => true])]
+    #[ORM\Column(type: Types::JSONB)]
     private array $value;
 
     #[ORM\Column(type: Types::DATETIME_IMMUTABLE)]
