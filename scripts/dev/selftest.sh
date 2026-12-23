@@ -25,7 +25,12 @@ bad()  { FAIL=$((FAIL+1)); printf '%s  ✗ %s%s\n' "$C_RED$C_BOLD" "$1" "$C_RESE
 assert_eq() { [ "$2" = "$3" ] && ok "$1" || bad "$1" "$2" "$3"; }
 assert_contains() { grep -qF "$3" <<<"$2" && ok "$1" || bad "$1" "contains '$3'" "$2"; }
 
+command -v python3 >/dev/null 2>&1 || die "python3 is needed to read the JSON files this script checks"
+
 WORK="$(mktemp -d)"; trap 'rm -rf "$WORK"' EXIT
+# For every tar below: on macOS a "deny delete" on a directory of the checkout would
+# come along, and the copy could not be removed. Other systems do not know the variable.
+export COPYFILE_DISABLE=1
 tar --exclude=.git --exclude=vendor --exclude=node_modules --exclude=.idea \
     --exclude='.out' -C "$ROOT" -cf - . | tar -C "$WORK" -xf -
 cd "$WORK" || die "cannot enter the throwaway copy"
@@ -46,7 +51,16 @@ FRAMEWORK_IDS_BEFORE="$(framework_ids)"
 platform_docs_sum() { find .ai/platform -type f -print0 2>/dev/null | sort -z | xargs -0 cksum | cksum; }
 PLATFORM_DOCS_BEFORE="$(platform_docs_sum)"
 
-j() { php -r '$j=json_decode(file_get_contents($argv[1]),true); $v=$j; foreach(array_slice($argv,2) as $k){ $v = $v[$k] ?? ""; } echo is_bool($v) ? var_export($v,true) : $v;' "$@"; }
+# j <file> <key>... - a value of a JSON file, empty when it is not there; of an
+# object, its keys. With
+# python3, as the other scripts here: PHP lives in the containers, and a host
+# without it read every value as empty - fifteen checks failed about nothing.
+j() { python3 -c '
+import json, sys
+v = json.load(open(sys.argv[1], encoding="utf-8"))
+for k in sys.argv[2:]:
+    v = v.get(k, "") if isinstance(v, dict) else ""
+print(str(v).lower() if isinstance(v, bool) else " ".join(v) if isinstance(v, dict) else v, end="")' "$@"; }
 
 # ═══════════════════════════════════════════════════════════════════════════
 log_step "make init - renames the application"
@@ -70,7 +84,7 @@ log_step "make init - must NOT rename the kernel (the upgrade path)"
 assert_eq "kernel composer package"   "open-enu/kernel"  "$(j backend/kernel/composer.json name)"
 assert_eq "app requires the kernel"   "@dev"             "$(j backend/composer.json require open-enu/kernel)"
 assert_eq "ui-kit npm package"        "@open-enu/ui-kit" "$(j ui-kit/package.json name)"
-assert_contains "kernel PSR-4 prefix"  "$(php -r '$j=json_decode(file_get_contents("backend/kernel/composer.json"),true); echo array_key_first($j["autoload"]["psr-4"]);')" 'OpenEnu\Kernel\'
+assert_contains "kernel PSR-4 prefix"  "$(j backend/kernel/composer.json autoload psr-4)" 'OpenEnu\Kernel\'
 assert_eq "Kernel.php namespace"      "namespace OpenEnu\\Kernel;" "$(grep '^namespace' backend/kernel/src/Kernel.php)"
 assert_eq "Kernel::NAME constant"     "open-enu/kernel"  "$(sed -n "s/.*NAME = '\([^']*\)'.*/\1/p" backend/kernel/src/Kernel.php | head -1)"
 assert_eq "kernel source untouched"   "0" "$(grep -rlF 'acme' backend/kernel/ 2>/dev/null | wc -l | tr -d ' ')"
